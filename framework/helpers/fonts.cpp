@@ -45,9 +45,19 @@ void c_font::update()
 
             if (font_t.file)
             {
-                cfg.FontBuilderFlags = ImGuiFreeTypeBuilderFlags_ForceAutoHint;
-                const ImWchar* ranges = font_t.private_glyphs ? get_private_icon_ranges() : io.Fonts->GetGlyphRangesCyrillic();
-                font_t.font = io.Fonts->AddFontFromFileTTF(font_t.file_path.c_str(), s_(font_t.size), &cfg, ranges);
+                std::error_code ec;
+                const bool exists = !font_t.file_path.empty() && std::filesystem::exists(font_t.file_path, ec) && !ec;
+                if (!exists)
+                {
+                    // Missing icon font must not abort the overlay; keep running with default glyphs.
+                    font_t.font = nullptr;
+                }
+                else
+                {
+                    cfg.FontBuilderFlags = ImGuiFreeTypeBuilderFlags_ForceAutoHint;
+                    const ImWchar* ranges = font_t.private_glyphs ? get_private_icon_ranges() : io.Fonts->GetGlyphRangesCyrillic();
+                    font_t.font = io.Fonts->AddFontFromFileTTF(font_t.file_path.c_str(), s_(font_t.size), &cfg, ranges);
+                }
             }
             else
             {

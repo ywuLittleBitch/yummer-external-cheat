@@ -1,16 +1,47 @@
-#pragma once
+﻿#pragma once
 #include "includes.h"
 #include <filesystem>
+#include <system_error>
+#include <windows.h>
 
 inline constexpr const char* flaticon_uicons_regular_rounded_path = "..\\..\\..\\..\\..\\framework\\data\\uicons\\uicons-regular-rounded.ttf";
 
-// Portable layout first (asset shipped next to the exe), source tree as fallback.
+// Resolve the icon font across the layouts we actually ship/run:
+//  - portable:   assets\uicons-regular-rounded.ttf           (next to the exe)
+//  - repo root:  framework\data\uicons\uicons-regular-rounded.ttf
+//  - source:     ..\..\..\..\..\framework\data\uicons\uicons-regular-rounded.ttf
 inline std::string icon_font_path()
 {
-    static const std::string portable = "assets\\uicons-regular-rounded.ttf";
-    static const std::string fallback = flaticon_uicons_regular_rounded_path;
-    std::error_code ec;
-    return std::filesystem::exists(portable, ec) ? portable : fallback;
+    auto exists = [](const std::filesystem::path& p) -> bool {
+        std::error_code ec;
+        return !p.empty() && std::filesystem::exists(p, ec) && !ec;
+    };
+
+    const std::filesystem::path portable = std::filesystem::path("assets") / "uicons-regular-rounded.ttf";
+    if (exists(portable)) return portable.string();
+
+    const std::filesystem::path repo = std::filesystem::path("framework") / "data" / "uicons" / "uicons-regular-rounded.ttf";
+    if (exists(repo)) return repo.string();
+
+    // Resolve relative to the executable directory (stable even if CWD is odd).
+    std::wstring exeBuf(MAX_PATH, L'\0');
+    const DWORD len = ::GetModuleFileNameW(nullptr, exeBuf.data(), static_cast<DWORD>(exeBuf.size()));
+    if (len > 0 && len < exeBuf.size())
+    {
+        exeBuf.resize(len);
+        const std::filesystem::path exeDir = std::filesystem::path(exeBuf).parent_path();
+        const std::filesystem::path besideAssets = exeDir / "assets" / "uicons-regular-rounded.ttf";
+        if (exists(besideAssets)) return besideAssets.string();
+        const std::filesystem::path besideRepo = exeDir / "framework" / "data" / "uicons" / "uicons-regular-rounded.ttf";
+        if (exists(besideRepo)) return besideRepo.string();
+    }
+
+    // Source-tree fallback (original layout).
+    const std::filesystem::path fallback = std::filesystem::path(flaticon_uicons_regular_rounded_path);
+    if (exists(fallback)) return fallback.string();
+
+    // Last resort: return the repo-relative path so the caller can log a clear miss.
+    return repo.string();
 }
 
 class c_font

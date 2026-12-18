@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -26,7 +26,7 @@ namespace rbx
     struct CheatConfig
     {
         // Menu & Stealth / Stream Spoofer
-        bool menu_open = false;
+        bool menu_open = true; // start visible so the user sees the overlay on first launch
         keybind_t menu_key{ ImGuiKey_Insert, false, false, false, false, keybind_mode_toggle };
         keybind_t panic_key{ ImGuiKey_End, false, false, false, false, keybind_mode_toggle };
         int streamproof_mode = 1; // 0 = Off, 1 = Exclude From Capture (OBS/Discord invisible), 2 = Blackout Monitor
