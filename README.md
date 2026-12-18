@@ -1,82 +1,91 @@
-# Yummer External Overlay (Win32 + DirectX 11)
+# Yummer External Overlay
 
-Overlay externo em C++20 para Windows, construído com Dear ImGui + DirectX 11 + Win32. O projeto é open source para estudo: mostra como montar uma janela overlay, renderizar um painel ImGui, ler estado de um processo alvo por memória e desenhar ESP/radar/HUD a partir de um snapshot.
+External Win32 + DirectX 11 overlay for Roblox, written in C++20 with Dear ImGui.  
+This repository is packaged as an open-source study/reference build: source code, project files, and a prebuilt Release binary are included so anyone can inspect how it works and rebuild it.
 
-> Build de referência incluída: `bin/YummerOverlay.exe` (x64, Windows). Código-fonte completo na árvore do repositório.
+> For implementation details (memory model, snapshot pipeline, offsets, rendering, combat/world features), see [`docs/README_TECNICO.md`](docs/README_TECNICO.md).
 
-## Download rápido (zip)
+## What is in this repository
 
-1. Baixe o `.zip` da release/pasta `yummer-overlay-release`.
-2. Extraia em uma pasta local (ex.: `C:\Tools\yummer-overlay`).
-3. Rode `bin\YummerOverlay.exe`.
-4. O programa abre um painel de controle (overlay). Sem o processo alvo, ele entra em modo preview/simulação conforme a config.
+- `bin/` — prebuilt `yummer_external.exe`, `offsets.json`, and `assets/` (font + model).
+- `framework/` — UI, drawing, widgets, theme, and ESP preview.
+- `roblox/` — process attach, memory read/write, offsets, SDK/data model, features, worker thread.
+- `thirdparty/` — vendored Dear ImGui, FreeType, and stb headers/libs used by the build.
+- `docs/` — technical README, legacy usage notes, design notes, build notes.
+- `framework.sln` + project files — Visual Studio 2022 solution.
 
-## O que vem no pacote
+## Download and run (prebuilt)
+
+1. Download the repository as a ZIP (`Code -> Download ZIP`) or grab a release ZIP, then extract it to any folder.
+2. Start Roblox (`RobloxPlayerBeta.exe`) and join a game.
+3. Run `bin/yummer_external.exe` **as Administrator**.
+   - Administrator is required for write features (fly, noclip, walkspeed/jumppower, gravity, lighting, etc.).
+   - Without admin it still runs in read-only mode (ESP/radar/visual reads work when memory reads are allowed).
+4. The overlay attaches to Roblox automatically and reads `offsets.json` from the working directory. Keep `bin/offsets.json` next to the `.exe` (or run the exe from `bin/`).
+
+## Default controls
+
+| Key / Input | Action |
+|---|---|
+| `Insert` | Toggle menu |
+| `End` | Panic / close overlay |
+| Mouse Right (hold) | Aimbot (when enabled) |
+| Mouse X1 (hold) | Triggerbot (when enabled) |
+| `F` | Fly toggle |
+| `T` | Forward teleport |
+
+(Configurable in the menu; panic/menu keys are stored in `UISave.txt`.)
+
+## Build from source
+
+Requirements:
+- Windows 10/11 x64
+- Visual Studio 2022 (Desktop development with C++ workload)
+- Windows 10/11 SDK
+
+Steps:
+1. Open `framework.sln` in Visual Studio 2022.
+2. Select configuration `Release | x64`.
+3. Build (`Build -> Build Solution` / `Ctrl+Shift+B`).
+4. Output: `bin/yummer_external.exe` (the project also copies to the example Release folder depending on local layout).
+
+Notes:
+- The project links against the vendored libraries under `thirdparty/freetype/win64` and `thirdparty/freetype/win32` as configured in the `.vcxproj`.
+- No DLL injection. The overlay is external and uses `OpenProcess` + `ReadProcessMemory` / `WriteProcessMemory`.
+
+## Offsets (`offsets.json`)
+
+The overlay loads offsets from `offsets.json` (`offsets.load_from_json("offsets.json")`).  
+The included `offsets.json` is for a specific Roblox build (`version-dd5930ab197f4590` in the file). **Roblox updates break offsets** — when the game updates, you must refresh them.
+
+Ways to refresh:
+- Use the Offsets tab in the menu to reload a new `offsets.json` or run the auto-detect routine (re-finds VisualEngine/DataModel anchors, repoints resolvable pointers, writes a dumped json; the curated file is not overwritten blindly).
+- Regenerate with the project’s dumper/tools (`tools/build_offsets.ps1` / `roblox/dumper.*`) or your own CE/ReClass workflow, then replace `offsets.json`.
+
+If pointers are wrong, reads become invalid/zero and features will not behave correctly. Validate against the live process before trusting a build.
+
+## Configuration files
+
+- `offsets.json` — runtime offsets (must match the running Roblox version).
+- `UISave.txt` — UI/theme/config state saved by the menu (created next to the exe at runtime).
+
+## Repository layout
 
 ```text
-yummer-overlay-release/
-  bin/                      # executável pronto (x64)
-  docs/
-    HOW_IT_WORKS.md         # readme técnico: como o programa funciona por dentro
-    DESIGN.md               # notas de design visual do hub
-    BUILD_NOTES_DUAL_OFFSETS.md
-    USAGE_legacy.txt
-  framework/                # UI do hub (gui, widgets, tema, fontes, background)
-  roblox/                   # camada de alvo: offsets, memória, SDK, features
-  thirdparty/
-    imgui/                  # Dear ImGui (fonte + backends dx11/win32 + freetype)
-    freetype/               # headers + lib estática (Windows x64)
-    stb/                    # stb_image
-  main.cpp                  # ponto de entrada (overlay + loop)
-  offsets.json              # offsets/config de runtime carregados pelo programa
-  framework.sln             # solução Visual Studio
-  example_win32_directx11.vcxproj
-  README.md                 # este arquivo (uso)
-  LICENSE / THIRD_PARTY_NOTICES.md
+.
+├─ bin/                  # prebuilt executable + offsets + assets
+├─ docs/                 # technical and legacy notes
+├─ framework/            # GUI, draw, widgets, theme, preview
+├─ roblox/               # memory/sdk/offsets/features/worker
+├─ thirdparty/           # Dear ImGui, FreeType, stb
+├─ tools/                # offset build helper script
+├─ framework.sln
+├─ LICENSE
+├─ README.md
+└─ THIRD_PARTY_NOTICES.md
 ```
 
-## Como usar
+## Legal / safety
 
-### Requisitos
-- Windows 10/11 x64
-- Para rodar o binário: runtime Visual C++ x64 (normalmente já presente; se faltar, instale o "Microsoft Visual C++ Redistributable x64").
-- Para compilar: Visual Studio 2022 (Desktop development with C++), Windows SDK 10/11.
-
-### Executando
-- Abra `bin\YummerOverlay.exe`.
-- Teclas padrão (definidas em `roblox/features.hpp`, `g_cfg`): `Insert` abre/fecha o menu, `End` pânico (desliga features).
-- O painel tem abas: Aimbot, Visuals, World, Misc/Settings, Config. "ESP Preview" abre janela de preview.
-- Configurações são salvas/carregadas por perfil (`offsets.json` / sistema de perfis do menu).
-
-### Compilando do código-fonte
-1. Abra `framework.sln` no Visual Studio 2022.
-2. Selecione `Release | x64`.
-3. Build > Build Solution.
-4. Saída: `bin/` (configurada no vcxproj) ou a pasta de saída do projeto.
-
-Linha de comando (Developer Command Prompt):
-```bat
-msbuild framework.sln /p:Configuration=Release /p:Platform=x64 /m
-```
-
-Notas de build:
-- O projeto compila como Windows subsystem (`/SUBSYSTEM:WINDOWS`), entry `mainCRTStartup`.
-- Dependências de link já declaradas: `d3d11.lib`, `d3dcompiler.lib`, `dxgi.lib`, `freetype.lib` (em `thirdparty/freetype/win64`).
-- C++20 (`stdcpp20`).
-- O código-fonte da UI usa includes relativos `../../framework/...` e `../../roblox/...` a partir do projeto de exemplo; a árvore deste pacote preserva esses caminhos.
-
-## Estrutura do código (mapa rápido)
-- `main.cpp` — cria janela Win32, device/swapchain D3D11, loop de mensagens, frame ImGui, tick de features, render overlay.
-- `roblox/memory.hpp/.cpp` — anexar ao processo, ler/escrever bytes, ler strings, validar ponteiro.
-- `roblox/offsets.hpp/.cpp` — tabela de offsets nomeados + load/save JSON + overrides.
-- `roblox/sdk.hpp/.cpp` — tipos (Vec2/Vec3/Matrix), snapshot de mundo, leitura de entidades/câmera.
-- `roblox/features.hpp/.cpp` — config (`g_cfg`), engine de features (ESP/aim/triggerbot/movement/world), render.
-- `framework/gui/gui.cpp` + `framework/widgets/*` — painel, abas, widgets custom, tema.
-- `framework/data/*` — fontes, tema, estado global.
-
-## Segurança e uso responsável
-Este repositório é publicado para estudo de engenharia de software: overlay Win32/DX11, arquitetura de UI ImGui, leitura de memória de processo, organização de offsets e pipeline de render. Use apenas em processos/jogos que você possui ou tem permissão explícita para testar. Você é responsável por cumprir os Termos de Serviço do software alvo e as leis locais.
-
-## Licenças
-- Código do projeto: ver `LICENSE`.
-- Dear ImGui, FreeType, stb_image: ver `THIRD_PARTY_NOTICES.md` e licenças nos respectivos diretórios.
+This code is provided for educational and reverse-engineering study.  
+It is an external memory read/write overlay: it opens a game process handle and reads/writes memory. Use only on targets and environments you own or are explicitly authorized to test. You are responsible for compliance with platform terms, local law, and any applicable rules.

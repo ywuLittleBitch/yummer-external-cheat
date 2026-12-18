@@ -1,76 +1,36 @@
-Yummer^^ External Cheat — Roblox
+Yummer External Overlay (Roblox)
 ================================
 
 HOW TO USE
 ----------
+1. Extract this archive to any folder.
+2. Open `framework.sln` in Visual Studio 2022 (Desktop development with C++ workload, Windows 10/11 SDK).
+3. Select `Release | x64`.
+4. Build (Build -> Build Solution / Ctrl+Shift+B).
+5. Start Roblox (RobloxPlayerBeta.exe) and join a game.
+6. Run the built executable as Administrator:
+   `thirdparty\imgui\examples\example_win32_directx11\Release\yummer_external.exe`
+   (or `bin/yummer_external.exe` from the packaged folder).
+7. The overlay attaches automatically when Roblox is running.
+8. Press INSERT to show/hide the menu. Press END to panic-close.
 
-1. Unzip this archive to any folder.
-2. Open framework.sln in Visual Studio 2022 (Community/Pro/Enterprise).
-   - Desktop development with C++ workload required.
-   - Windows 10/11 SDK must be installed.
-3. Select Configuration: Release | Platform: x64.
-4. Build the solution (Build -> Build Solution, or Ctrl+Shift+B).
-   - Output: thirdparty\imgui\examples\example_win32_directx11\Release\lumin_ui_demo.exe
-5. Run Roblox (RobloxPlayerBeta.exe).
-6. Run lumin_ui_demo.exe AS ADMINISTRATOR (right-click -> Run as administrator).
-   - Admin is required for write features (fly, fullbright, gravity, noclip, etc.).
-   - Without admin it still runs in read-only mode (ESP, radar, aimbot visuals work).
-7. Press INSERT to open/close the Yummer^^ menu.
-8. Press END for panic (closes the overlay).
+CONFIGURATION
+-------------
+- `offsets.json` is loaded from the working directory at startup. Keep it next to the exe.
+- Menu settings are saved to `UISave.txt` next to the exe.
+- If offsets are outdated for the current Roblox build, features will read zeros/wrong values. Refresh offsets (menu Offsets tab, dumper, or your own CE/ReClass workflow) and validate on the live build.
 
-FEATURES
---------
-- Aimbot: SendInput mouse aim, Memory Camera method, FOV circle, smooth, prediction,
-  sticky lock, team/alive check, target part/priority.
-- Triggerbot + custom crosshair.
-- ESP: boxes (2D/corner/3D-OBB), skeleton, head circle, health bar, name/display name,
-  UserId, team tag, distance, tool, velocity, snaplines.
-- 2D Radar: circle/square, rotate with cam, FOV cone, names.
-- World: fullbright, no fog, no blur/dof/bloom/cc/sunrays, clock time override +
-  auto cycle, custom lighting/sky, gravity override.
-- Movement: fly (velocity + position/CFrame), noclip, inf jump, spinbot, click-teleport,
-  walkspeed/jumppower lock, waypoints.
-- Camera: FOV, zoom unlock, offset, CameraMode, FPS unlocker.
-- Players: explorer/inspector, teleport, spectate, whitelist, priority, copy info.
-- Stealth / Stream Spoofer: WDA_EXCLUDEFROMCAPTURE (invisible to OBS/Discord), hide
-  from taskbar, match Roblox window, menu key, panic key.
-- Offsets manager: auto-attach, reload/export offsets.json.
-- Config: save/load lumin_roblox.cfg, theme presets, HUD customization (position,
-  scale, opacity, accent color — default pink).
-
-KEYBINDS (defaults)
+CONTROLS (defaults)
 -------------------
-- INSERT      : Menu toggle
-- END         : Panic / close overlay
-- MOUSE RIGHT : Aimbot (hold)
-- MOUSE X1    : Triggerbot (hold)
-- F           : Fly toggle
-- T           : Forward teleport
+- INSERT        : toggle menu
+- END           : panic / close
+- Mouse Right   : aimbot hold
+- Mouse X1      : triggerbot hold
+- F             : fly toggle
+- T             : teleport forward
 
-OFFSETS
--------
-- The project includes offsets.json for Roblox version-a6be0dc9d0dd480e.
-- If Roblox updates and pointers break, use the Offsets tab to reload a new
-  offsets.json or re-dump with Cheat Engine.
-- "Auto-Detect From Memory" (Offsets tab) re-finds VisualEngine and the
-  FakeDataModel global by scanning the live process, self-corrects the
-  view-matrix/dimensions anchors, repoints pointer members that can be
-  identified by value (Workspace.CurrentCamera, Player.ModelInstance,
-  Humanoid.HumanoidRootPart, Primitive.Owner), validates class reflection,
-  and writes offsets.dumped.json (the curated offsets.json is never overwritten).
-- Member offsets (Humanoid.Health, Primitive.Position, ...) are not exposed
-  by Roblox's reflection tables; those still come from an offsets.json dump
-  or Cheat Engine.
-
-BUILD NOTES
------------
-- Compiles with zero errors in Release x64.
-- If Roblox is protected by a driver/anti-cheat, OpenProcess may return read-only
-  or fail. Run as Administrator.
-- External only — no DLL injection, no module manipulation. Reads/writes via
-  ReadProcessMemory / WriteProcessMemory.
-
-CONTACT / CREDITS
------------------
-- @oll.fx cooked something dangerous httpsdiscord.ggojailbreaks
-- Bench: yummer^^
+NOTES
+-----
+- External overlay only: no DLL injection. Uses OpenProcess + ReadProcessMemory/WriteProcessMemory.
+- Run as Administrator for write features (movement, lighting, camera writes). Read-only works without admin when reads are permitted.
+- Roblox updates change offsets. Re-dump/validate after updates.

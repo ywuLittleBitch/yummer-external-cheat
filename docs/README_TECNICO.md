@@ -1,220 +1,230 @@
-# README técnico — como implementar um overlay externo (Win32 + DX11 + ImGui + leitura de memória)
+# Technical README — Yummer External Overlay
 
-Este documento explica, com base no código real deste repositório, como um programa desse tipo é montado. É um mapa de implementação: arquitetura, fluxo de dados, decisões e pontos de atenção. O alvo de exemplo no código é um processo de jogo (camada `roblox/`), mas a arquitetura é a mesma para qualquer alvo: **attach → ler estado → transformar em snapshot → renderizar overlay**.
+This document describes how the overlay actually works: architecture, memory access, offsets, snapshot pipeline, math, ESP/radar/aimbot, world/movement features, and known limits. It is written to match the source in this repository.
 
-## 1. Visão geral da arquitetura
+## 1. Overview
+
+- Type: **external overlay** (separate process, no DLL injection into the game).
+- Target: Roblox (`RobloxPlayerBeta.exe`, Windows x64).
+- Language/runtime: C++20, Win32, DirectX 11, Dear ImGui.
+- Entry point: `framework/main.cpp` (`WinMain`).
+
+What "external" means here:
+- The program opens the Roblox process with `OpenProcess`.
+- It reads game memory with `ReadProcessMemory` / `NtReadVirtualMemory` and writes with `WriteProcessMemory`.
+- It renders its own transparent topmost window over the desktop and draws on top of the game window.
+
+## 2. Build and runtime layout
+
+### Solution / project
+- Solution: `framework.sln`
+- Main project: `thirdparty/imgui/examples/example_win32_directx11/example_win32_directx11.vcxproj`
+- Output (Release|x64): `bin/yummer_external.exe` (as configured by the project)
+
+### Dependencies (vendored)
+- Dear ImGui (docking branch source in `thirdparty/imgui`) — UI + Win32/DX11 backends.
+- FreeType (`thirdparty/freetype`) — font rasterization.
+- stb (`thirdparty/stb`) — image support used by the UI/assets.
+
+### Runtime files
+- `offsets.json` — offset table loaded at startup (`rbx::g_offsets.load_from_json("offsets.json")`).
+- `UISave.txt` — UI/config state saved by the menu.
+- `assets/` — fonts/model resources used by the overlay.
+
+## 3. High-level architecture
 
 ```text
-┌──────────────────────────────┐
-│ main.cpp (loop)              │
-│  - janela Win32              │
-│  - D3D11 device/swapchain    │
-│  - ImGui frame               │
-│  - chama engine.tick/render  │
-└──────────────┬───────────────┘
-               │
-    ┌──────────▼──────────┐
-    │ roblox/features.*   │  (engine: config + lógica + render ESP/aim/etc)
-    │  - g_cfg            │
-    │  - g_features       │
-    └───┬───────────┬─────┘
-        │           │
-┌───────▼──────┐ ┌──▼────────────┐
-│ roblox/sdk.* │ │ framework/gui  │  (snapshot do mundo) / (painel ImGui)
-│  leitura de  │ │ + widgets/tema │
-│  entidades   │ └───────────────┘
-└───────┬──────┘
-        │
-┌───────▼──────────┐
-│ roblox/memory.*  │  (attach + ReadProcessMemory/WriteProcessMemory)
-└───────┬──────────┘
-        │
-┌───────▼──────────┐
-│ roblox/offsets.* │  (tabela nomeada + JSON + resolver por assinatura/RVA)
-└──────────────────┘
+WinMain (framework/main.cpp)
+  ├─ create transparent DX11 window (overlay)
+  ├─ ImGui init (Win32 + DX11), load fonts/assets
+  ├─ rbx::g_offsets.load_from_json("offsets.json")
+  ├─ rbx::start_worker()  -> background thread (roblox/features.cpp)
+  └─ main loop:
+       ├─ pump Win32 messages / handle resize
+       ├─ handle panic key
+       ├─ ImGui NewFrame
+       ├─ draw ESP/radar/HUD from rbx::g_snap (roblox/esp.cpp)
+       ├─ draw menu (c_gui::render) when visible
+       └─ Present
 ```
 
-Separação importante (e usada no código):
-- `memory` sabe falar com o processo (bytes). Não sabe o que é “player”.
-- `offsets` sabe os deslocamentos nomeados. Não lê lógica de jogo.
-- `sdk` sabe interpretar estruturas do alvo (instance/player/character/camera) usando offsets + memory.
-- `features` consome `WorldSnapshot` e produz ações/desenho.
-- `framework/gui` só mexe em `g_cfg` e chama ações (attach/save/load). Não conhece endereços.
+The render thread reads a shared snapshot (`rbx::g_snap`) produced by the worker thread. The worker attaches to Roblox, resolves pointers, reads player/world state, and applies enabled features.
 
-## 2. Ponto de entrada e loop (`main.cpp`)
+## 4. Memory layer (`roblox/memory.*`)
 
-O `main.cpp` faz quatro coisas:
+Core type: `rbx::Memory`.
 
-1. **Janela Win32** (`CreateWindowW`) com classe própria e `WndProc`.
-   - `WndProc` encaminha mensagens para `ImGui_ImplWin32_WndProcHandler` primeiro.
-   - trata `WM_SIZE` (resize do swapchain), `WM_DPICHANGED` (DPI), `WM_DESTROY`.
-2. **Device D3D11**: cria `IDXGISwapChain` + `ID3D11Device` + `ID3D11DeviceContext` + `ID3D11RenderTargetView`.
-   - no resize: solta RTV, `SwapChain->ResizeBuffers`, recria RTV. Esse caminho é obrigatório; sem ele o overlay quebra ao redimensionar.
-3. **ImGui**: cria contexto, carrega fontes (`framework/data/fonts.cpp`), inicializa backends `ImGui_ImplWin32_Init` + `ImGui_ImplDX11_Init`.
-4. **Loop**:
-   - drena mensagens (`PeekMessage`/`DispatchMessage`), sai no `WM_QUIT`;
-   - começa frame (`ImGui_ImplDX11_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`);
-   - tick de input/config (hotkeys: menu toggle / panic);
-   - chama `rbx::g_features.Tick()` (atualiza snapshot, aplica lógica) e `rbx::g_features.RenderOverlay(draw_list)` (desenha ESP/radar no draw list do background);
-   - desenha o painel (`gui::Render()`);
-   - `ImGui::Render()` + `OMSetRenderTargets` + `ClearRenderTargetView` + `ImGui_ImplDX11_RenderDrawData` + `Present`.
+### Attach
+- `attach(const wchar_t* proc)` scans processes with `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` and matches `RobloxPlayerBeta.exe`.
+- Opens handle with: `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION | SYNCHRONIZE`.
+- Reads PEB (`NtQueryInformationProcess`) to get the main image base (`base`).
 
-Ponto de engenharia: overlay e lógica são desacoplados do frame rate do jogo alvo porque o processo é externo. O tick lê memória no ritmo do próprio loop; leituras caras devem ser rate-limitadas.
+### Read / write primitives
+- `read<T>(addr)` -> `ReadProcessMemory`.
+- `write<T>(addr, value)` -> `WriteProcessMemory`.
+- `read_bytes/read_raw` for buffers/strings/structs.
+- Overlapped/paged read (`read_bytes_overlapped`) splits large reads into page chunks (0x1000) for stability.
+- `read<T, N>(addr)` reads `N` values in one RPM call (used for bulk offsets).
+- `rpm_batch(entries)` issues one `NtReadVirtualMemory` per entry (grouped by the worker into a contiguous visual-engine slice when possible).
+- `is_valid_addr` rejects null, kernel-range, and non-canonical user addresses.
 
-## 3. Anexar e ler memória (`roblox/memory.hpp/.cpp`)
+### Roblox string layout
+`read_roblox_string(addr)` handles Roblox's inline/heap string representation:
+- length at `+0x10`
+- capacity at `+0x18`
+- if capacity >= 16, data pointer is at `+0x00`; otherwise bytes are inline at `+0x00`.
 
-Padrão usado (externo, read-only por padrão):
+## 5. Offsets and pointer resolution (`roblox/offsets.*`)
 
-- **Encontrar processo**: snapshot de processos (`CreateToolhelp32Snapshot` + `Process32First/Next`) por nome (`RobloxPlayerBeta.exe` no exemplo).
-- **Abrir handle**: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ | PROCESS_VM_WRITE, FALSE, pid)`.
-  - `writable_` é calculado a partir do acesso real obtido; o código trata leitura parcial/sem write como estado explícito (`status_`).
-- **Base do módulo**: `EnumProcessModulesEx` / toolhelp de módulos para obter `base_address_` do `.exe` alvo.
-- **Janela do alvo**: enumeração de janelas para achar `HWND` do PID (usado para checar foco / coordenadas).
-- **Leitura**:
-  - `ReadProcessMemory(handle_, (LPCVOID)addr, buffer, size, &bytesRead)`; retorna sucesso só se `bytesRead == size` (leitura parcial é falha).
-  - wrappers tipados `read<T>(addr)` retornam `std::optional<T>`/valor default seguro.
-  - `read_string` lê bytes com limite e corta no terminador nulo.
-- **Escrita** (quando a feature pede): `WriteProcessMemory`; protegida por verificação de `writable_`.
-- **Validação de ponteiro**: antes de desreferenciar, o código confere se o endereço é não-nulo e plausível (alinhamento/canonical em x64, e dentro de range esperado). `VirtualQueryEx` é a checagem de fronteira correta quando se quer garantir `MEM_COMMIT`.
-- **Lifetime**: handle/estado protegidos por `std::mutex`; `detach()` fecha handle e zera estado. O tick trata “processo saiu” como desconexão (re-attach no próximo ciclo).
+`rbx::Offsets` is a single global (`g_offsets`) containing:
+- fixed RVAs (VisualEngine pointer, fake DataModel pointer, print, etc.)
+- member offsets (Instance children, Humanoid health/walkspeed, BasePart position/primitive, Camera CFrame/FOV, Player, etc.)
+- runtime-resolved anchors (DataModel, VisualEngine, Player, Character)
 
-Regras que o código segue e que você deve manter em um projeto desse tipo:
-- um handle por alvo;
-- nunca assumir leitura completa;
-- nunca usar ponteiro lido sem validar;
-- tratar `pid` morto / janela fechada como caminho normal, não crash.
+### Loading
+`load_from_json("offsets.json")` parses the JSON manually (no external JSON dependency) and maps keys into the offset struct. Missing keys keep built-in defaults. The `offsets.json` also carries the target version string.
 
-## 4. Offsets (`roblox/offsets.hpp/.cpp`)
+### Runtime validation / fixup
+- `validate_runtime_pointers()` probes candidate DataModel addresses by reading `PlaceId` and checking plausible ranges.
+- `probe_pointer_member()` repoints pointer-like members by value (Workspace.CurrentCamera, Player.ModelInstance, Humanoid.HumanoidRootPart, BasePart.Primitive, Primitive.Owner, etc.).
+- `validate_member_offsets()` / `auto_fix_member_offsets()` scan for class descriptor/Name-like patterns to confirm/correct field positions.
+- `runtime_fixup_after_attach()` and `runtime_fixup_visual_engine()` re-find anchors when the process/address space changes.
+- Auto-detect can scan the process for VisualEngine/DataModel anchors and write a dumped json (without overwriting the curated `offsets.json` blindly).
 
-Offsets são dados de versão, não constantes mágicas espalhadas. O projeto centraliza em `struct Offsets` (`namespace rbx::g_offsets`) com campos nomeados:
+### Important limit
+Member offsets are build-specific. A wrong offset produces wrong/zero reads. The code defends with validity checks, but correctness depends on matching the running Roblox version.
 
-```cpp
-uintptr_t DataModel_PlaceId = 0x...;
-uintptr_t VisualEngine_ToDataModel = 0x720;
-// ...
-```
+## 6. SDK / data model (`roblox/sdk.*`, `roblox/features.cpp`)
 
-Características do sistema:
-- **Nomeação por significado** (`Humanoid_Health`, `Camera_CFrame`, `VisualEngine_ViewMatrix`) — não por “0x1D0”.
-- **Metadados de versão**: `version`, `updated_at`, `game` para saber de qual build os valores vieram.
-- **Bloco de resolução de funções (`fn::`)**: RVAs para funções internas do alvo (ex.: `world_to_screen_rva`, `print_rva`), resolvidas contra `base_address_`.
-- **Carregamento/override por JSON** (`offsets.json`): permite atualizar offsets sem recompilar. O loader valida tipos/campos.
-- **Offsets voláteis** (comentário `// volatile:` no código): candidatos a assinatura/AOB quando mudam por patch.
+### DataModel / VisualEngine resolution
+- `get_datamodel(mem)` reads fake DataModel pointer (`base + fake_datamodel`) and resolves real DataModel (`+ real_datamodel`).
+- `get_visualengine(mem)` reads `base + visualengine`.
+- `refresh_data_model()` waits for PlaceId and a non-empty player list before treating the DataModel as valid.
 
-Como portar para outro alvo:
-1. Defina a struct de offsets com nomes do domínio.
-2. Carregue de JSON (ou gere header) a partir de dump/cheat engine/ReClass.
-3. No código, só acesse `g_offsets.Campo`. Zero literal de offset fora da struct.
-4. Para campos que quebram todo patch, troque constante por *signature scan* (AOB) + offset relativo.
+### Instance traversal
+- Instances expose name/class through descriptor pointers (`name_offset` / `class_descriptor`).
+- Children are read from `children_offset` -> `[start, end)` vector of instance pointers.
+- `get_children()` walks the container; `find_child_by_name()` / `find_child_by_class()` locate instances.
 
-## 5. SDK / snapshot do mundo (`roblox/sdk.hpp/.cpp`)
+### Player / character reads
+`read_player_fast()` reads, per player:
+- team / team color
+- character model
+- Humanoid (health/max, rig type, root part, walk speed, jump power, hip height, states)
+- Head/HumanoidRootPart parts
+- body parts (R6/R15 name sets) and per-part position/size/rotation
+- tool name, display name, user id
 
-O SDK converte memória bruta em tipos úteis.
+The worker keeps per-player state (`PlayerExtra`) for smoothing, blink/teleport handling, and part caching.
 
-### Tipos base
-- `Vec2/Vec3/Matrix4` com operações mínimas (`Dot`, distância, `WorldToScreen`).
-- Matrizes/ângulos declarados no formato que o alvo usa (row/column major, handedness) — isso precisa bater com a câmera real; erro aqui = ESP torto/espelhado.
+## 7. Worker / snapshot model (`roblox/features.cpp`)
 
-### Snapshot
-```cpp
-struct WorldSnapshot {
-    bool valid = false;
-    std::uint64_t frame_id = 0;
-    float delta_seconds = 0.f;
-    CameraData camera;
-    LocalPlayerData local_player;
-    std::vector<PlayerData> players;
-    std::string status_text;
-};
-```
+`start_worker()` spawns a detached thread that:
+1. Attaches/re-attaches to Roblox.
+2. Resolves DataModel/VisualEngine/LocalPlayer.
+3. Reads frame globals (view matrix, viewport, camera CFrame/FOV, gravity, lighting).
+4. Reads players, builds ESP/radar target data.
+5. Applies enabled combat/world/movement writes.
+6. Publishes `WorldSnapshot` to `g_snap` under `g_snap_mtx`.
 
-O `capture_world()` (chamado pelo engine) monta um snapshot por frame:
-- lê ponteiro de `VisualEngine`/`DataModel` (cadeia de ponteiros a partir da base do módulo + offsets);
-- lê câmera (`view matrix`, posição, FOV, dimensões);
-- resolve player local e lista de players (walk na lista de instâncias/children conforme a engine do alvo);
-- para cada entidade: posição, health, nome, time, etc., com validação de ponteiro a cada passo;
-- calcula `WorldToScreen` para pontos que o ESP vai usar.
+The main/render thread never walks game memory directly; it renders from `g_snap`.
 
-Pontos críticos implementados:
-- **cadeia de ponteiros com validação por nível**: se um nó é nulo/inválido, aborta aquela entidade, não o processo.
-- **limite de iterações** em loops de lista (evita loop infinito por memória corrompida).
-- **snapshot é imutável durante o render**: o render só lê o snapshot pronto; isso evita race entre leitura e desenho.
+### Snapshot (`WorldSnapshot`)
+Contains:
+- attach status, process base, player counts
+- local team / camera position / local character head & root position
+- view matrix + dimensions + FOV
+- `players` vector (`PlayerSnap`) with box, head, health, name, distance, world position, bones, 3D box data, flags
+- radar list, debug text
 
-## 6. Engine de features (`roblox/features.hpp/.cpp`)
+`PlayerSnap` carries both 2D projected data and 3D data (bone world positions, OBB corners/axes) so ESP can draw boxes/skeleton/health/tracers without extra reads.
 
-### Config
-`CheatConfig g_cfg` contém todo o estado togglável (ESP, aim, triggerbot, movement, world, UI, hotkeys). Valores padrão definidos em um lugar; GUI altera `g_cfg`; engine lê `g_cfg`.
+## 8. Math and projection (`roblox/math.hpp`, `roblox/esp.cpp`)
 
-### Tick
-`FeatureEngine::Tick()`:
-- mede delta time;
-- confirma attach (`g_memory.attach()`/estado) — reanexa se o processo apareceu;
-- chama `sdk::capture_world()` para obter `WorldSnapshot`;
-- roda features que precisam agir (aim/triggerbot/movement) antes ou depois do snapshot conforme dependência;
-- aplica “pânico” (`End` desliga tudo).
+### Types
+`Vec2/Vec3/Vec4`, `Matrix4` (4x4), plus helpers for clamp/Lerp.
 
-### Render
-`FeatureEngine::RenderOverlay(draw_list)`:
-- desenha no `ImGui::GetBackgroundDrawList()` (overlay acima do jogo/janela, independente do painel);
-- para cada `PlayerData`: se `world_to_screen` válido e dentro da tela, desenha box/skeleton/name/health/tracer conforme `g_cfg`;
-- radar/FOV circle/crosshair seguem a mesma lógica: ler cfg + snapshot, desenhar primitiva.
+### World-to-screen
+`world_to_screen(pos, screen, matrix, out)`:
+- multiplies world position by view matrix
+- rejects points behind camera (`w < 0.001`)
+- perspective divide (`inv_w = 1/w`)
+- maps NDC to screen pixels using viewport size
 
-### Aimbot/triggerbot (padrão)
-- seleciona alvo por menor distância ao crosshair dentro do FOV (`g_cfg.aim_fov`);
-- calcula ângulo delta até o bone alvo;
-- aplica smoothing (`alpha` por frame, clamp);
-- só atua se hotkey ativa e janela do alvo em foco;
-- triggerbot: checa ray/hover/crosshair sobre alvo válido + delay.
+This is the core transform used for ESP boxes, skeleton, nametags, tracers, and radar projection.
 
-### Escrita em memória (features “World/Movement”)
-Features como speed/jump/gravity escrevem valores em campos do objeto (ex.: `Humanoid.WalkSpeed`). O padrão seguro:
-- checar `g_memory.writable()`;
-- checar ponteiro do objeto;
-- escrever tipo exato (`float`/`int`), nunca buffer maior;
-- ler de volta quando a correção importa.
+## 9. ESP / radar / visuals (`roblox/esp.cpp`)
 
-## 7. GUI / tema (`framework/`)
+ESP runs in the render loop and consumes `g_snap`.
 
-- `gui.cpp` monta o painel: sidebar, abas, widgets.
-- `widgets/*` são componentes ImGui custom (checkbox, slider, keybind, color picker, dropdown, notifications).
-- `data/theme.*` / `data/settings.*` definem paleta e persistência.
-- `background/*` desenha fundo/imagem/efeito.
+### Player visuals
+- Box styles: 2D full, corner, 3D OBB.
+- Filled box / outline / rounding / thickness.
+- Skeleton from bone world positions.
+- Head circle.
+- Health bar + health text.
+- Name, display name, user id, team, distance, tool, velocity, flags.
+- Snaplines/tracers.
+- Chams-style/preview model support is handled by preview/model code (`framework/preview/*`).
 
-Regra de design do projeto (do `DESIGN.md`): cores vêm da rampa/tema (`clr->*` / `var->style`), não de fill avulso por widget — mantém consistência visual.
+### Radar
+- Builds a local-space top-down projection from camera/player positions.
+- Supports circle/rect style, rotation with camera, FOV cone, names, dot styling.
 
-## 8. Build (Visual Studio / MSVC)
+### HUD / watermark
+- Draws status/fps/player count and debug information from snapshot fields.
 
-- `framework.sln` + `example_win32_directx11.vcxproj`.
-- Configs: Debug/Release, Win32/x64 (o binário distribuído é Release|x64).
-- Toolset: v143 (VS2022).
-- Linguagem: C++20.
-- Subsystem: Windows.
-- Includes: `.` , `..\..\..` (raiz imgui), backends imgui, freetype include.
-- Libs: `d3d11.lib;d3dcompiler.lib;dxgi.lib;freetype.lib`.
-- Fontes compiladas: `main.cpp`, todos os `framework/*.cpp` necessários, `roblox/*.cpp`, imgui core + backends `imgui_impl_win32.cpp` + `imgui_impl_dx11.cpp` + `imgui_freetype.cpp`.
+## 10. Combat features (`roblox/aimbot.*`, `roblox/features.cpp`)
 
-Para reproduzir do zero:
-```bat
-:: Developer Command Prompt for VS 2022
-msbuild framework.sln /p:Configuration=Release /p:Platform=x64 /m
-```
+### Aimbot
+- Selects target from snapshot candidates (FOV, visibility/team/alive checks, priority/sticky behavior as configured).
+- Computes aim angle toward target part (head/chest/nearest etc.).
+- Smoothing + prediction.
+- Methods include mouse/input path and memory camera write path (depending on config/build behavior).
 
-## 9. Checklist para implementar um projeto equivalente
+### Triggerbot
+- Checks crosshair/target condition and fires through input path when enabled.
 
-1. **Decida externo vs interno.** Externo = processo separado, `ReadProcessMemory`, overlay próprio (mais simples/estável para leitura+overlay). Interno = DLL injetada, hooks/render direto (necessário para algumas features). Este projeto é externo.
-2. **Crie o loop de overlay** (Win32 + DX11 + ImGui) e confirme que desenha um quadrado/FPS antes de qualquer memória.
-3. **Implemente memory attach** com: achar PID, abrir handle, pegar base, ler um valor conhecido, tratar falha.
-4. **Monte a tabela de offsets** nomeada + JSON. Nunca hardcode offset no meio da lógica.
-5. **Defina o snapshot** (camera + entidades) e valide cada ponteiro.
-6. **Implemente WorldToScreen** e teste com um ponto fixo antes do ESP completo.
-7. **Desenhe ESP** por cima do snapshot (somente leitura).
-8. **Adicione features de escrita/input** só depois do pipeline de leitura estar estável; gate por foco/tecla/writable.
-9. **Trate resize, perda de device, processo fechando, ponteiro inválido, leitura parcial.**
-10. **Separe config de lógica** (`g_cfg`) e exponha no GUI.
+### Safety/behavior gates
+Features are gated by config flags, keybind state, attach state, valid local/player data, and team/alive checks.
 
-## 10. Limites e notas honestas
+## 11. World / movement / camera features (`roblox/features.cpp`, `roblox/camera_tools.h`)
 
-- Offsets e layouts são específicos de versão/build do alvo. O bloco em `offsets.hpp` carrega `version/updated_at`; quando o alvo atualiza, campos marcados `volatile` ou dependentes de layout precisam ser revalidados (dump, ReClass, assinatura, CE).
-- Leitura externa depende de acesso ao processo; alvos com proteção kernel/anti-tamper podem bloquear `OpenProcess`/RPM — aí a arquitetura muda (driver, modo kernel, ou outro boundary), e isso não está implementado neste código.
-- Recursos que escrevem memória (`WalkSpeed`, etc.) dependem de `writable_` e do layout correto do objeto remoto.
-- O código é fornecido para estudo de engenharia de overlay/memória/UI; uso contra software de terceiros deve respeitar permissão e termos aplicáveis.
+Implemented as memory writes/read-write loops against resolved instances:
+- Camera: FOV, zoom limits, camera mode, offsets.
+- Movement: walk speed, jump power, hip height, infinite jump, fly (velocity/position/CFrame modes), noclip, spinbot, click teleport, forward teleport.
+- World/lighting: fullbright, ambient/outdoor ambient, fog, clock time, sky ids, gravity.
+- Character state helpers: platform stand, seat/floor state handling for fly/noclip stability.
+
+All writes go through `Memory::write<T>` after pointer resolution and basic validity checks.
+
+## 12. Config / UI
+
+- UI is built with Dear ImGui (`framework/gui.cpp`, widgets/helpers).
+- Theme/colors/settings are stored in framework settings structures.
+- Config persists to `UISave.txt`.
+- Offsets persist/load separately via `offsets.json`.
+
+## 13. Safety, limits, and failure modes
+
+- **Version dependent:** offsets must match the running Roblox build. Wrong offsets = broken reads/features.
+- **Access dependent:** protected targets / missing admin rights can block handle access or writes.
+- **External only:** no injection, no driver, no kernel component in this repository.
+- **No silent correctness:** snapshot validity depends on successful attach + DataModel/VisualEngine resolution + valid offsets.
+- **Use responsibly:** only on environments you own or are explicitly authorized to test.
+
+## 14. Key source map
+
+| Area | Files |
+|---|---|
+| Entry / overlay loop | `framework/main.cpp` |
+| UI / menu | `framework/gui.cpp`, `framework/widgets/*`, `framework/settings/*` |
+| Drawing / ESP rendering | `roblox/esp.cpp`, `roblox/esp.hpp` |
+| Memory primitives | `roblox/memory.cpp`, `roblox/memory.hpp` |
+| Offsets / JSON / runtime fixup | `roblox/offsets.cpp`, `roblox/offsets.hpp`, `offsets.json` |
+| Roblox SDK / data model | `roblox/sdk.cpp`, `roblox/sdk.hpp` |
+| Worker / features / snapshot | `roblox/features.cpp` |
+| Math / projection | `roblox/math.hpp` |
+| Camera tools | `roblox/camera_tools.h` |
+| Aimbot | `roblox/aimbot.cpp`, `roblox/aimbot.hpp` |
+| Dumper / tools | `roblox/dumper.cpp`, `roblox/dumper.hpp`, `tools/build_offsets.ps1` |

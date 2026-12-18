@@ -1,63 +1,42 @@
-Dual-source offset bridge — Roblox 70bb79661b974de9
----------------------------------------------------
+# Dual-source offset bridge (Roblox build 70bb79661b974de9)
 
-You have two dumps of the SAME version. They are not redundant; they cover two different
-layers, and the cheat needs both.
+Two dumps of the SAME version cover two different layers. The project needs both.
 
-  offsets.h                          -> function-level RVAs (engine functions)
-  roblox_offsets_version_70bb79661b974de9.json  -> member-field offsets (class.member)
+- `offsets.h` (function-level RVAs / engine functions)
+- `roblox_offsets_version_70bb79661b974de9.json` (member-field offsets, class.member)
 
-Layer 1 — member fields (the json)
-----------------------------------
-These are the offsets the cheat already reads/writes for data: Humanoid.WalkSpeed,
-Primitive.Position, Camera.FieldOfView, Lighting.Brightness, Players, Workspace, etc.
-Loading the 70bb json upgrades every existing feature (ESP, aimbot, movement, world,
-camera) to the 70bb member layout instead of the stale built-in version-a6be defaults.
+## Layer 1 — member fields (JSON)
 
-In the Offsets tab: "Load member json" -> point it at
-roblox_offsetes_version_70bb79661b974de9.json. Status shows how many keys landed.
+Offsets the cheat reads/writes for every instance. Examples:
+- `Instance.Name/Parent/Children/ChildrenEnd/ClassDescriptor`
+- `BasePart.Position/Size/PrimitiveFlags/Anchored/Transparency/CanCollide`
+- `Humanoid.Health/MaxHealth/WalkSpeed/JumpPower/HipHeight/RigType/...`
+- `Camera.CFrame/FOV/Viewport`, `Player.DisplayName/UserId/...`
+- `DataModel.PlaceId/GameId/Workspace`, `MouseService.Sensitivity`, `Lighting.ClockTime/FogEnd/Brightness`
 
-Layer 2 — function RVAs (offsets.h)
------------------------------------
-These are raw engine function RVAs. The cheat exposes them under rbx::fn::*:
-get_property, set_fflag, get_fflag, push_instance, luau_execute, fire_server,
-invoke_server, report_touch, fire_mouse_click, fire_proximity_prompt,
-get_luastate_for_instance, shared_string_data, ktable, opcode_lookup_table.
+These are applied at runtime by `rbx::Offsets::load_member_json(...)` and resolved by `fn::*_resolve(ptr)` (returns the field address). Never hardcode an offset that exists in the JSON.
 
-In the Offsets tab: "Load offsets.h (function RVAs)" -> point it at offsets.h.
-Status shows how many entries populated.
+## Layer 2 — function RVAs (offsets.h)
 
-Use both together: member json for reading/writing instance data (what the features
-already do), fn:: RVAs for calling engine behavior (fire a remote, toggle an fflag,
-read a property by name, push an instance). Resolve an RVA with
-rbx::fn::invoke_fn<Signature>(rbx::fn::get_property) and add the module base
-(already done inside invoke_fn). Confirm the calling convention/signature against the
-target build before calling — these are raw RVAs, not verified prototypes.
+Engine functions that the cheat CALLS (RPC, mover, input). The JSON does not have them; `offsets.h` does.
 
-Timezone / ClockTime fix
-------------------------
-The 70bb member dump does NOT contain Lighting.ClockTime, so Lighting_ClockTime stayed
-0 and set_clock_time() silently returned false — that's why "timezone" did nothing.
+- `rbx::offsets::fire_proximity_prompt`
+- `rbx::offsets::fire_touch_transmitter` (and end-fire)
+- `rbx::offsets::fire_click_detector`
+- mover/physics vtable calls, etc.
 
-Fix (already in sdk.cpp): set_clock_time() now tries the dumped member offset first;
-if it is 0 it falls back to a live resolve — scanning the Lighting instance for a
-finite float in (0, 24) that isn't a pointer and isn't one of the already-known
-Lighting fields, cached per Lighting pointer. The Offsets tab and the Time section
-show the resolved offset ("0x..." or "live-resolve").
+## How it is wired
 
-If the live resolve still can't find it, set the value manually once you know it:
-g_offsets.set_member_override("Lighting.ClockTime", 0xB0);   // example value
+- `roblox/offsets.hpp` — `fn::*_resolve()` per field (JSON first, hardcoded fallback). `clock_time_resolve` handles the split source/destination case.
+- `roblox/offsets.hpp` / loader — `g_offsets.load_member_json(path)` loads the external JSON (auto-loads `roblox_offsets_version_<version>.json` when present).
+- `roblox/features.hpp/.cpp` — reads/writes go through `fn::*_resolve()`. Bit/flag fields (Anchored/CanCollide/TouchInterest, primitive flags) use a single byte RMW to avoid overlapping bitfields.
 
-Files touched
--------------
-roblox/offsets.hpp   - rbx::fn RVA table + bridge members (source_json, source_header)
-roblox/offsets.cpp   - fn::load_from_header parsing, resolve_clock_time(), set_member_override
-roblox/sdk.cpp       - set_clock_time() member-primary + live-resolve fallback
-framework/gui.cpp    - Offsets tab dual-load UI + ClockTime offset readout in Time section
+## Add a new field
 
-Build notes
------------
-- No .vcxproj change needed: all code lives in files already compiled by the project.
-- Build Release | x64, run lumin_ui_demo.exe as Administrator for write features.
-- The member json is never overwritten by reload/export (curated offsets.json is safe).
-- Rebuild after editing; offsets take effect on next attach.
+1. Add the `field_<name>` member and JSON key read in `offsets.hpp`.
+2. Add `inline uintptr_t fn_<name>_resolve(uintptr_t base) { ... }`.
+3. Use it in `features.cpp` instead of a literal.
+
+## Using the two files you downloaded
+
+Place them at the paths referenced by the build (or update the paths) and rebuild. Rebuild after editing; offsets take effect on the next attach. The curated `offsets.json` is not overwritten by reload/export.
