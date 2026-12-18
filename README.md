@@ -1,91 +1,67 @@
-# Yummer External Overlay
+﻿# Yummer External Overlay
 
-External Win32 + DirectX 11 overlay for Roblox, written in C++20 with Dear ImGui.  
-This repository is packaged as an open-source study/reference build: source code, project files, and a prebuilt Release binary are included so anyone can inspect how it works and rebuild it.
+External Roblox overlay written in C++20 (Win32 + DirectX 11 + Dear ImGui). It reads Roblox process memory from outside the game process and draws an overlay (ESP, aim assist, HUD/radar, and other toggles). No DLL injection.
 
-> For implementation details (memory model, snapshot pipeline, offsets, rendering, combat/world features), see [`docs/README_TECNICO.md`](docs/README_TECNICO.md).
+## Quick start (use the prebuilt EXE)
 
-## What is in this repository
+1. Download this repository as ZIP (Code -> Download ZIP) and extract it.
+2. Open the extracted folder (the one that contains `yummer_external.exe` and `framework.sln`).
+3. Double-click `yummer_external.exe`.
+4. Start Roblox and join a game. The overlay attaches automatically when the Roblox process is found.
 
-- `bin/` — prebuilt `yummer_external.exe`, `offsets.json`, and `assets/` (font + model).
-- `framework/` — UI, drawing, widgets, theme, and ESP preview.
-- `roblox/` — process attach, memory read/write, offsets, SDK/data model, features, worker thread.
-- `thirdparty/` — vendored Dear ImGui, FreeType, and stb headers/libs used by the build.
-- `docs/` — technical README, legacy usage notes, design notes, build notes.
-- `framework.sln` + project files — Visual Studio 2022 solution.
+Important: keep `offsets.json` in the same folder as `yummer_external.exe` (the repo already ships it there). The program reads offsets from the current working directory first, then from `bin/`.
 
-## Download and run (prebuilt)
+Default state: every feature toggle starts disabled. Enable only what you want from the in-app menu (Insert toggles the menu).
 
-1. Download the repository as a ZIP (`Code -> Download ZIP`) or grab a release ZIP, then extract it to any folder.
-2. Start Roblox (`RobloxPlayerBeta.exe`) and join a game.
-3. Run `bin/yummer_external.exe` **as Administrator**.
-   - Administrator is required for write features (fly, noclip, walkspeed/jumppower, gravity, lighting, etc.).
-   - Without admin it still runs in read-only mode (ESP/radar/visual reads work when memory reads are allowed).
-4. The overlay attaches to Roblox automatically and reads `offsets.json` from the working directory. Keep `bin/offsets.json` next to the `.exe` (or run the exe from `bin/`).
+## Folder layout
 
-## Default controls
+- `yummer_external.exe` - prebuilt Release x64 binary (ready to run).
+- `offsets.json` - Roblox offsets/config loaded at startup (keep next to the exe).
+- `build_release.bat` - one-click Release|x64 build script (uses MSBuild/VS 2022).
+- `bin/` - copy of the shipped exe + offsets.
+- `framework/` - overlay/app framework code (entry, render loop, fonts, UI, theme, widgets).
+- `roblox/` - game-facing code (memory read, offsets, entity/player/world, features, math).
+- `thirdparty/` - vendored third-party code (Dear ImGui, stb, nlohmann/json, etc.).
+- `docs/` - technical notes and legacy usage doc.
+- `framework.sln` - Visual Studio 2022 solution.
 
-| Key / Input | Action |
-|---|---|
-| `Insert` | Toggle menu |
-| `End` | Panic / close overlay |
-| Mouse Right (hold) | Aimbot (when enabled) |
-| Mouse X1 (hold) | Triggerbot (when enabled) |
-| `F` | Fly toggle |
-| `T` | Forward teleport |
+## Build from source (optional)
 
-(Configurable in the menu; panic/menu keys are stored in `UISave.txt`.)
-
-## Build from source
+You do NOT need to build to use the overlay. Building is only for people who want to change the code.
 
 Requirements:
 - Windows 10/11 x64
-- Visual Studio 2022 (Desktop development with C++ workload)
-- Windows 10/11 SDK
+- Visual Studio 2022 (Desktop development with C++) with the Windows 10/11 SDK
+- MSBuild (installed with Visual Studio)
 
-Steps:
-1. Open `framework.sln` in Visual Studio 2022.
-2. Select configuration `Release | x64`.
-3. Build (`Build -> Build Solution` / `Ctrl+Shift+B`).
-4. Output: `bin/yummer_external.exe` (the project also copies to the example Release folder depending on local layout).
+Option A (easiest): double-click `build_release.bat`.
 
-Notes:
-- The project links against the vendored libraries under `thirdparty/freetype/win64` and `thirdparty/freetype/win32` as configured in the `.vcxproj`.
-- No DLL injection. The overlay is external and uses `OpenProcess` + `ReadProcessMemory` / `WriteProcessMemory`.
+Option B (Visual Studio): open `framework.sln`, select **Release | x64** (not Debug, not Win32), then Build -> Build Solution.
 
-## Offsets (`offsets.json`)
-
-The overlay loads offsets from `offsets.json` (`offsets.load_from_json("offsets.json")`).  
-The included `offsets.json` is for a specific Roblox build (`version-dd5930ab197f4590` in the file). **Roblox updates break offsets** — when the game updates, you must refresh them.
-
-Ways to refresh:
-- Use the Offsets tab in the menu to reload a new `offsets.json` or run the auto-detect routine (re-finds VisualEngine/DataModel anchors, repoints resolvable pointers, writes a dumped json; the curated file is not overwritten blindly).
-- Regenerate with the project’s dumper/tools (`tools/build_offsets.ps1` / `roblox/dumper.*`) or your own CE/ReClass workflow, then replace `offsets.json`.
-
-If pointers are wrong, reads become invalid/zero and features will not behave correctly. Validate against the live process before trusting a build.
-
-## Configuration files
-
-- `offsets.json` — runtime offsets (must match the running Roblox version).
-- `UISave.txt` — UI/theme/config state saved by the menu (created next to the exe at runtime).
-
-## Repository layout
-
-```text
-.
-├─ bin/                  # prebuilt executable + offsets + assets
-├─ docs/                 # technical and legacy notes
-├─ framework/            # GUI, draw, widgets, theme, preview
-├─ roblox/               # memory/sdk/offsets/features/worker
-├─ thirdparty/           # Dear ImGui, FreeType, stb
-├─ tools/                # offset build helper script
-├─ framework.sln
-├─ LICENSE
-├─ README.md
-└─ THIRD_PARTY_NOTICES.md
+Option C (command line, Developer Command Prompt):
+```bat
+msbuild framework.sln /p:Configuration=Release /p:Platform=x64 /m
 ```
 
-## Legal / safety
+The built binary is written to `thirdparty\imgui\examples\example_win32_directx11\Release\yummer_external.exe` (the project output name is `yummer_external.exe`). Copy it next to `offsets.json` (repo root) to run it.
 
-This code is provided for educational and reverse-engineering study.  
-It is an external memory read/write overlay: it opens a game process handle and reads/writes memory. Use only on targets and environments you own or are explicitly authorized to test. You are responsible for compliance with platform terms, local law, and any applicable rules.
+## Offsets / configuration
+
+- Offsets live in `offsets.json` (root, next to the exe). `bin/offsets.json` is a copy.
+- Update offsets when Roblox updates. If the overlay attaches but reads nothing, the offsets are likely stale for your Roblox build.
+- Runtime logs are written to `yummer_log.txt` in the working directory (gitignored).
+
+## Notes / troubleshooting
+
+- Run as a normal user first. Only elevate if your environment requires it.
+- If nothing shows up: confirm Roblox is running, confirm `offsets.json` is next to the exe, and check `yummer_log.txt`.
+- If you built it yourself and it "does nothing": make sure you built **Release | x64** and you are running the `yummer_external.exe` that sits next to `offsets.json` (not a stale Debug build).
+- Antivirus/SmartScreen may flag external memory readers. That is expected for this class of tool; build from source if you want to audit it.
+
+## Security and legality
+
+This project reads memory of another process. Use it only on systems and games you own or are explicitly authorized to test. You are responsible for complying with the game's terms and local law.
+
+## License / third party
+
+See `LICENSE` and `THIRD_PARTY_NOTICES.md`. Vendored dependencies keep their original licenses under `thirdparty/`.

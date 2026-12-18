@@ -36,3 +36,5 @@ imgui.ini
 # Allow shipped release binaries
 !yummer_external.exe
 !bin/yummer_external.exe
+
+yummer_log.txt

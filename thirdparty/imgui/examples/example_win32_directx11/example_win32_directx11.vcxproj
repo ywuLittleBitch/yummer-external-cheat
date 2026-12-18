@@ -84,7 +84,7 @@
   <PropertyGroup Label="Globals">
     <ProjectGuid>{9F316E83-5AE5-4939-A723-305A94F48005}</ProjectGuid>
     <RootNamespace>example_win32_directx11</RootNamespace>
-    <TargetName>lumin_ui_demo</TargetName>
+    <TargetName>yummer_external</TargetName>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
     <VcpkgEnabled>false</VcpkgEnabled>
   </PropertyGroup>
@@ -227,5 +227,11 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <PostBuildEvent>
+      <Command>copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\yummer_external.exe" &amp;&amp; if not exist "$(ProjectDir)..\..\..\..\bin" mkdir "$(ProjectDir)..\..\..\..\bin" &amp;&amp; copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\bin\yummer_external.exe" &amp;&amp; copy /Y "$(ProjectDir)..\..\..\..\offsets.json" "$(ProjectDir)..\..\..\..\bin\offsets.json"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
 </Project>
 
