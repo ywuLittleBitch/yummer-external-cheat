@@ -26,26 +26,26 @@ namespace rbx
     struct CheatConfig
     {
         // Menu & Stealth / Stream Spoofer
-        bool menu_open = true;
+        bool menu_open = false;
         keybind_t menu_key{ ImGuiKey_Insert, false, false, false, false, keybind_mode_toggle };
         keybind_t panic_key{ ImGuiKey_End, false, false, false, false, keybind_mode_toggle };
         int streamproof_mode = 1; // 0 = Off, 1 = Exclude From Capture (OBS/Discord invisible), 2 = Blackout Monitor
-        bool hide_from_taskbar = true;
-        bool preview_simulation = true; // Shows simulated entities when Roblox is not attached
-        bool auto_attach = true;
-        bool match_roblox_window = true;
-        bool vsync = true;
+        bool hide_from_taskbar = false;
+        bool preview_simulation = false; // Shows simulated entities when Roblox is not attached
+        bool auto_attach = false;
+        bool match_roblox_window = false;
+        bool vsync = false;
 
         // ESP Preview window (standalone, opened from the hub)
         bool  preview_window = false;  // window visible
-        bool  preview_follow = true;   // mirror the player selected in the Players tab
+        bool  preview_follow = false;   // mirror the player selected in the Players tab
         float preview_health = 82.f;   // sandbox health when nothing is selected
         float preview_distance = 42.f;
 
         // Watermark / Info HUD
-        bool show_watermark = true;
-        bool hud_server_info = true;
-        bool hud_local_stats = true;
+        bool show_watermark = false;
+        bool hud_server_info = false;
+        bool hud_local_stats = false;
         float hud_opacity = 85.f;
 
         // HUD customization (movable overlay stats)
@@ -64,13 +64,13 @@ namespace rbx
         float aim_smooth = 4.5f;
         float aim_max_distance = 500.f;
         float aim_shot_window_ms = 70.f; // modo 2: quanto tempo a camera fica no alvo antes de voltar
-        bool aim_team_check = true;
-        bool aim_alive_check = true;
-        bool aim_prediction = true;
+        bool aim_team_check = false;
+        bool aim_alive_check = false;
+        bool aim_prediction = false;
         float aim_prediction_scale = 0.12f;
-        bool aim_sticky = true;
-        bool aim_draw_fov = true;
-        bool aim_draw_target_line = true;
+        bool aim_sticky = false;
+        bool aim_draw_fov = false;
+        bool aim_draw_target_line = false;
         ImVec4 aim_fov_color{ 0.69f, 0.71f, 1.0f, 0.85f };
 
         // Triggerbot & Crosshair
@@ -81,19 +81,19 @@ namespace rbx
         float crosshair_size = 7.f;
         float crosshair_gap = 3.f;
         float crosshair_thickness = 1.5f;
-        bool crosshair_dot = true;
+        bool crosshair_dot = false;
         ImVec4 crosshair_color{ 0.45f, 0.92f, 0.72f, 1.0f };
 
         // ESP
-        bool esp_enabled = true;
+        bool esp_enabled = false;
         bool esp_team_check = false;
-        bool esp_alive_check = true;
+        bool esp_alive_check = false;
         float esp_max_distance = 750.f;
 
-        bool esp_boxes = true;
+        bool esp_boxes = false;
         int esp_box_style = 1; // 0 = Full, 1 = Corner, 2 = 3D OBB
-        bool esp_box_filled = true;
-        bool esp_box_outline = true;
+        bool esp_box_filled = false;
+        bool esp_box_outline = false;
         float esp_box_thickness = 1.5f;
         float esp_box_fill_alpha = 20.f;
         ImVec4 esp_box_color{ 0.69f, 0.71f, 1.0f, 1.0f };
@@ -101,21 +101,21 @@ namespace rbx
         ImVec4 esp_friend_color{ 0.35f, 0.90f, 0.50f, 1.0f };
         ImVec4 esp_priority_color{ 1.0f, 0.32f, 0.38f, 1.0f };
 
-        bool esp_skeleton = true;
-        bool esp_head_circle = true;
+        bool esp_skeleton = false;
+        bool esp_head_circle = false;
         bool esp_skeleton_joints = false;
         bool esp_skeleton_health_color = false;
         float esp_skeleton_thickness = 1.4f;
         ImVec4 esp_skeleton_color{ 0.94f, 0.94f, 1.0f, 0.92f };
 
-        bool esp_health_bar = true;
-        bool esp_health_text = true;
-        bool esp_name = true;
+        bool esp_health_bar = false;
+        bool esp_health_text = false;
+        bool esp_name = false;
         bool esp_display_name = false;
         bool esp_user_id = false;
-        bool esp_team_tag = true;
-        bool esp_distance = true;
-        bool esp_tool = true;
+        bool esp_team_tag = false;
+        bool esp_distance = false;
+        bool esp_tool = false;
         bool esp_velocity = false;
         bool esp_snaplines = false;
         int esp_snapline_origin = 0; // 0 = Bottom, 1 = Center, 2 = Top
@@ -123,11 +123,11 @@ namespace rbx
         ImVec4 esp_snapline_color{ 1.0f, 1.0f, 1.0f, 0.65f };
 
         // 2D Radar
-        bool radar_enabled = true;
+        bool radar_enabled = false;
         int radar_shape = 0; // 0 = Circle, 1 = Square
-        bool radar_rotate = true;
-        bool radar_fov_cone = true;
-        bool radar_names = true;
+        bool radar_rotate = false;
+        bool radar_fov_cone = false;
+        bool radar_names = false;
         float radar_x = 24.f;
         float radar_y = 92.f;
         float radar_radius = 95.f;
@@ -143,7 +143,7 @@ namespace rbx
         bool world_fullbright = false;
         float world_brightness = 3.0f;
         float world_exposure = 0.25f;
-        bool world_no_shadows = true;
+        bool world_no_shadows = false;
 
         bool world_no_fog = false;
         bool world_no_blur = false;
@@ -216,7 +216,7 @@ namespace rbx
         float env_atmo_glare = 0.20f;
         float env_atmo_decay = 0.35f;
         float env_atmo_start = 0.f;
-        bool env_global_shadows = true;
+        bool env_global_shadows = false;
         ImVec4 env_atmo_color{ 0.75f, 0.80f, 0.92f, 1.f };
         float env_sun_size = 11.f;
         float env_moon_size = 11.f;
@@ -229,7 +229,7 @@ namespace rbx
         float env_water_wave_speed = 8.f;
 
         // ============ CUSTOMIZAÃ‡ÃƒO DO HUB ============
-        bool cust_enabled = true;
+        bool cust_enabled = false;
         ImVec4 cust_accent{ 1.00f, 0.45f, 0.75f, 1.00f };
         ImVec4 cust_line{ 0.69f, 0.71f, 1.00f, 1.00f };
         ImVec4 cust_btn{ 0.18f, 0.18f, 0.22f, 1.00f };
@@ -251,7 +251,7 @@ namespace rbx
         bool bg_img_pick_requested = false; // pede seletor de arquivo no loop principal
 
         // ============ SALVAMENTO AUTOMÃTICO ============
-        bool autosave_enabled = true;
+        bool autosave_enabled = false;
         float autosave_every = 30.0f;
         float autosave_accum = 0.0f;
     };
@@ -294,7 +294,7 @@ namespace rbx
         bool streamproof_ok = false;
         DWORD streamproof_err = 0;
         int last_affinity_mode = -1;
-        bool last_taskbar_hidden = true;
+        bool last_taskbar_hidden = false;
         bool last_transparent_state = false;
         std::string current_aim_target;
         int visible_esp_count = 0;
@@ -343,3 +343,4 @@ namespace rbx
     int imgui_key_to_vk(ImGuiKey key);
     bool is_keybind_active(const keybind_t& bind, bool& prev_down_state);
 }
+
