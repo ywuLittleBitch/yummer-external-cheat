@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -52,7 +52,7 @@ namespace rbx
         uintptr_t Instance_ClassBase = 0x1400; // 70bb796-carried
         uintptr_t Instance_AttributeContainer = 0x38; // 70bb796-carried
 
-        uintptr_t Workspace_CurrentCamera = 1192;
+        uintptr_t Workspace_CurrentCamera = 0x4D0; // 1232 dump v-43c2aca1168645f1
         uintptr_t Workspace_DistributedGameTime = 1224;
         uintptr_t Workspace_ReadOnlyGravity = 2552;
         uintptr_t Workspace_World = 1032;
@@ -63,11 +63,11 @@ namespace rbx
         uintptr_t World_worldStepsPerSec = 2160;
 
         // Camera
-        uintptr_t Camera_CameraSubject = 0xB8; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t Camera_CameraSubject = 0xB0; // 176 (External.CameraSubject, dump v-43c2aca1168645f1)
         uintptr_t Camera_CameraType = 288;      // hub build; dump 70bb796 reports 0x120
         // Camera (dump 70bb79661b974de9). CFrame = rot 3x3 row-major @ 0xC0 + pos @ 0xE4 (48 bytes).
         // Aim por camera escreve CFrame inteiro (rot+pos) para nao piscar posicao.
-        uintptr_t Camera_CFrame = 192;           // 0xC0 (rot base; alias de Camera_Rotation)
+        uintptr_t Camera_CFrame = 192;           // 0xC0 (rot base; alias de Camera_Rotation)  /* was 192; dump v-43c2aca1168645f1=176 */
         uintptr_t Camera_Rotation = 192;         // 0xC0
         uintptr_t Camera_Position = 228;         // 0xE4
         uintptr_t Camera_Focus = 240;            // 0xF0 (dump 70bb796) - CFrame focus point
@@ -91,8 +91,8 @@ namespace rbx
         uintptr_t Player_HealthDisplayDistance = 960;
         uintptr_t Player_LocalPlayer = 280;
         uintptr_t Player_LocaleId = 0;
-        uintptr_t Player_MaxZoomDistance = 912;
-        uintptr_t Player_MinZoomDistance = 916;
+        uintptr_t Player_MaxZoomDistance = 0x3A0; // 928 dump v-43c2aca1168645f1
+        uintptr_t Player_MinZoomDistance = 0x3A4; // 932 dump v-43c2aca1168645f1
         uintptr_t Player_ModelInstance = 704;
         uintptr_t Player_Mouse = 4912;
         uintptr_t Player_NameDisplayDistance = 976;
@@ -203,7 +203,7 @@ namespace rbx
         uintptr_t Terrain_WaterWaveSpeed = 0;
 
         // TaskScheduler & MouseService
-        uintptr_t TaskScheduler_Pointer = 150043224;
+        uintptr_t TaskScheduler_Pointer = 154786024;
         uintptr_t TaskScheduler_MaxFPS = 4096;
         uintptr_t MouseService_MousePosition = 188;
 
@@ -256,7 +256,7 @@ namespace rbx
     inline Offsets g_offsets;
 
     // ---------------------------------------------------------------------------
-    // rbx::fn Ã¢â‚¬â€ function-level RVAs parsed from offsets.h (same version as the json).
+    // rbx::fn ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â function-level RVAs parsed from offsets.h (same version as the json).
     // These are raw RVAs. Resolve with invoke_fn<Signature>(rbx::fn::get_property) etc.
     // The operator must confirm the calling convention/signature against the target build.
     // ---------------------------------------------------------------------------
@@ -297,3 +297,6 @@ namespace rbx
         return g_offsets.resolve_clock_time(lighting_ptr);
     }
 }
+
+
+
