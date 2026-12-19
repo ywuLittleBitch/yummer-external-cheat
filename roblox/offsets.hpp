@@ -12,53 +12,53 @@ namespace rbx
     struct Offsets
     {
         std::string game = "roblox";
-        std::string version = "version-dd5930ab197f4590"; // live-revalidated base; many fields still 70bb796-carried
+        std::string version = "version-c1f9d027352b4852"; // live-revalidated base; many fields still 70bb796-carried
         std::string updated_at = "15:01 01/12/2026";
 
         // VisualEngine
-        uintptr_t VisualEngine_Pointer = 0x8E87778; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590 (RVA slot -> VisualEngine)
+        uintptr_t VisualEngine_Pointer = 149452920; // updated from offsets_version-c1f9d027352b4852.json // live revalidated dd5930ab197f4590 (RVA slot -> VisualEngine)
         uintptr_t VisualEngine_Dimensions = 2832;
-        uintptr_t VisualEngine_FakeDataModel = 0xAF0; // updated from offsets_version-43c2aca1168645f1.json // live-confirmed chain dd5930ab197f4590
+        uintptr_t VisualEngine_FakeDataModel = 0xAF0; // updated from offsets_version-c1f9d027352b4852.json // live-confirmed chain dd5930ab197f4590
         uintptr_t VisualEngine_RenderView = 0x800; // 70bb796-carried // FILL: revalidate on dd5930ab197f4590
-        uintptr_t VisualEngine_ViewMatrix = 0x830; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590 (identity matrix at bind)
+        uintptr_t VisualEngine_ViewMatrix = 432; // updated from offsets_version-c1f9d027352b4852.json // live revalidated dd5930ab197f4590 (identity matrix at bind)
 
         // FakeDataModel / DataModel
-        uintptr_t FakeDataModel_Pointer = 0x940D470; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590
+        uintptr_t FakeDataModel_Pointer = 155243888; // updated from offsets_version-c1f9d027352b4852.json // live revalidated dd5930ab197f4590
         uintptr_t FakeDataModel_RealDataModel = 504; // 0x1F8 70bb796 ref // FILL: NOT valid on dd5930ab197f4590 (live read was integer/string, not DM ptr)
         uintptr_t DataModel_CreatorId = 408; // 0x198 (dump 70bb796)
         uintptr_t DataModel_GameId = 416;    // 0x1A0 (dump 70bb796)
-        uintptr_t DataModel_GameLoaded = 1464;
+        uintptr_t DataModel_GameLoaded = 1512;
         uintptr_t DataModel_JobId = 264;
         uintptr_t DataModel_PlaceId = 424;   // 0x1A8 (dump 70bb796)
         // PATCH: 70bb79661b974de9 reports 0x1C4 (452); hub build a6be0dc9 used 0x1BC (444).
         // Keep 0x1BC as conservative default; loader may override from offsets.json per build.
         uintptr_t DataModel_PlaceVersion = 444;
         uintptr_t DataModel_PlaceVersion_Dump70 = 452; // 0x1C4 (reference only)
-        uintptr_t DataModel_PrimitiveCount = 0x460; // updated from offsets_version-43c2aca1168645f1.json
-        uintptr_t DataModel_ScriptContext = 0x450; // updated from offsets_version-43c2aca1168645f1.json
-        uintptr_t DataModel_ServerIP = 0x6A8; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t DataModel_PrimitiveCount = 0x460; // updated from offsets_version-c1f9d027352b4852.json
+        uintptr_t DataModel_ScriptContext = 0x450; // updated from offsets_version-c1f9d027352b4852.json
+        uintptr_t DataModel_ServerIP = 0x6A8; // updated from offsets_version-c1f9d027352b4852.json
         uintptr_t DataModel_Workspace = 360;
 
         // Instance
         uintptr_t Instance_ChildrenStart = 0x70; // 70bb796-carried // FILL: revalidate on dd5930ab197f4590 (live child walk not completed)
         uintptr_t Instance_ChildrenEnd = 0x78; // 70bb796-carried // FILL: revalidate on dd5930ab197f4590
-        uintptr_t Instance_ClassDescriptor = 0x10; // 70bb796-carried
+        uintptr_t Instance_ClassDescriptor = 24; // 70bb796-carried
         uintptr_t Instance_ClassName = 0x10; // ClassDescriptor::Name string (dump/common layout; used as fallback in read)
-        uintptr_t Instance_Name = 0xA8; // live revalidated dd5930ab197f4590 (Workspace name confirmed)
+        uintptr_t Instance_Name = 0; // live revalidated dd5930ab197f4590 (Workspace name confirmed)
         uintptr_t Instance_NameContainer = 0; // FILL: legacy alias; Instance_Name(+0xA8) is the live field
         uintptr_t Instance_This = 0; // FILL: not anchored on dd5930ab197f4590
-        uintptr_t Instance_Parent = 0x48; // updated from offsets_version-43c2aca1168645f1.json // 70bb796-carried // FILL: NOT confirmed (pointed to ContentProvider from Workspace on dd5930ab197f4590)
+        uintptr_t Instance_Parent = 96; // updated from offsets_version-c1f9d027352b4852.json // 70bb796-carried // FILL: NOT confirmed (pointed to ContentProvider from Workspace on dd5930ab197f4590)
         uintptr_t Instance_Primitive = 0x148; // 70bb796-carried
         uintptr_t Instance_ClassBase = 0x1400; // 70bb796-carried
         uintptr_t Instance_AttributeContainer = 0x38; // 70bb796-carried
 
         uintptr_t Workspace_CurrentCamera = 0x4D0; // 1232 dump v-43c2aca1168645f1
-        uintptr_t Workspace_DistributedGameTime = 1224;
+        uintptr_t Workspace_DistributedGameTime = 0;
         uintptr_t Workspace_ReadOnlyGravity = 2552;
-        uintptr_t Workspace_World = 1032;
+        uintptr_t Workspace_World = 1072;
         uintptr_t World_AirProperties = 552;
         uintptr_t World_FallenPartsDestroyHeight = 516;
-        uintptr_t World_Gravity = 528;
+        uintptr_t World_Gravity = 664;
         uintptr_t World_Primitives = 664;
         uintptr_t World_worldStepsPerSec = 2160;
 
@@ -93,10 +93,10 @@ namespace rbx
         uintptr_t Player_LocaleId = 0;
         uintptr_t Player_MaxZoomDistance = 0x3A0; // 928 dump v-43c2aca1168645f1
         uintptr_t Player_MinZoomDistance = 0x3A4; // 932 dump v-43c2aca1168645f1
-        uintptr_t Player_ModelInstance = 704;
+        uintptr_t Player_ModelInstance = 720;
         uintptr_t Player_Mouse = 4912;
         uintptr_t Player_NameDisplayDistance = 976;
-        uintptr_t Player_Team = 768;
+        uintptr_t Player_Team = 784;
         uintptr_t Player_TeamColor = 984;
         uintptr_t Player_UserId = 184;
         uintptr_t Team_BrickColor = 160;
@@ -107,7 +107,7 @@ namespace rbx
         uintptr_t Humanoid_CameraOffset = 272;
         uintptr_t Humanoid_DisplayName = 160;
         uintptr_t Humanoid_Health = 388;
-        uintptr_t Humanoid_HipHeight = 0;
+        uintptr_t Humanoid_HipHeight = 392;
         uintptr_t Humanoid_HumanoidRootPart = 1120;
         uintptr_t Humanoid_HumanoidState = 2216;
         uintptr_t Humanoid_HumanoidStateID = 32;
@@ -150,19 +150,19 @@ namespace rbx
 
         // Lighting & Atmosphere & PostEffects & Sky
         uintptr_t Lighting_Ambient = 184;
-        uintptr_t Lighting_Brightness = 256;
+        uintptr_t Lighting_Brightness = 260;
         uintptr_t Lighting_ClockTime = 176;
-        uintptr_t Lighting_ColorShift_Bottom = 196;
-        uintptr_t Lighting_ColorShift_Top = 208;
+        uintptr_t Lighting_ColorShift_Bottom = 208;
+        uintptr_t Lighting_ColorShift_Top = 196;
         uintptr_t Lighting_EnvironmentDiffuseScale = 260;
         uintptr_t Lighting_EnvironmentSpecularScale = 264;
         uintptr_t Lighting_ExposureCompensation = 268;
-        uintptr_t Lighting_FogColor = 0xFC; // updated from offsets_version-43c2aca1168645f1.json
-        uintptr_t Lighting_FogEnd = 276;
-        uintptr_t Lighting_FogStart = 280;
-        uintptr_t Lighting_GeographicLatitude = 284;
-        uintptr_t Lighting_GlobalShadows = 0x148; // updated from offsets_version-43c2aca1168645f1.json
-        uintptr_t Lighting_OutdoorAmbient = 0x108; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t Lighting_FogColor = 220; // updated from offsets_version-c1f9d027352b4852.json
+        uintptr_t Lighting_FogEnd = 280;
+        uintptr_t Lighting_FogStart = 284;
+        uintptr_t Lighting_GeographicLatitude = 288;
+        uintptr_t Lighting_GlobalShadows = 0x148; // updated from offsets_version-c1f9d027352b4852.json
+        uintptr_t Lighting_OutdoorAmbient = 232; // updated from offsets_version-c1f9d027352b4852.json
         uintptr_t Lighting_Sky = 440;
 
         uintptr_t Atmosphere_Color = 160;
@@ -213,7 +213,7 @@ namespace rbx
 
         int loaded_count = 0;
         int zero_count = 0;
-        std::string last_load_status = "Built-in version-a6be0dc9d0dd480e";
+        std::string last_load_status = "Built-in version-c1f9d027352b4852";
 
         // ---- Dual-source offset bridge ----
         // source_json  : member-field offsets (class.member -> offset), e.g. the 70bb79661b974de9 dump.
