@@ -16,14 +16,14 @@ namespace rbx
         std::string updated_at = "15:01 01/12/2026";
 
         // VisualEngine
-        uintptr_t VisualEngine_Pointer = 0x77D3C28; // live revalidated dd5930ab197f4590 (RVA slot -> VisualEngine)
+        uintptr_t VisualEngine_Pointer = 0x8E87778; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590 (RVA slot -> VisualEngine)
         uintptr_t VisualEngine_Dimensions = 2832;
-        uintptr_t VisualEngine_FakeDataModel = 0xA0; // live-confirmed chain dd5930ab197f4590
+        uintptr_t VisualEngine_FakeDataModel = 0xAF0; // updated from offsets_version-43c2aca1168645f1.json // live-confirmed chain dd5930ab197f4590
         uintptr_t VisualEngine_RenderView = 0x800; // 70bb796-carried // FILL: revalidate on dd5930ab197f4590
-        uintptr_t VisualEngine_ViewMatrix = 0x2D0; // live revalidated dd5930ab197f4590 (identity matrix at bind)
+        uintptr_t VisualEngine_ViewMatrix = 0x830; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590 (identity matrix at bind)
 
         // FakeDataModel / DataModel
-        uintptr_t FakeDataModel_Pointer = 0x7A02E68; // live revalidated dd5930ab197f4590
+        uintptr_t FakeDataModel_Pointer = 0x940D470; // updated from offsets_version-43c2aca1168645f1.json // live revalidated dd5930ab197f4590
         uintptr_t FakeDataModel_RealDataModel = 504; // 0x1F8 70bb796 ref // FILL: NOT valid on dd5930ab197f4590 (live read was integer/string, not DM ptr)
         uintptr_t DataModel_CreatorId = 408; // 0x198 (dump 70bb796)
         uintptr_t DataModel_GameId = 416;    // 0x1A0 (dump 70bb796)
@@ -34,9 +34,9 @@ namespace rbx
         // Keep 0x1BC as conservative default; loader may override from offsets.json per build.
         uintptr_t DataModel_PlaceVersion = 444;
         uintptr_t DataModel_PlaceVersion_Dump70 = 452; // 0x1C4 (reference only)
-        uintptr_t DataModel_PrimitiveCount = 421;
-        uintptr_t DataModel_ScriptContext = 1088;
-        uintptr_t DataModel_ServerIP = 1440;
+        uintptr_t DataModel_PrimitiveCount = 0x460; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t DataModel_ScriptContext = 0x450; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t DataModel_ServerIP = 0x6A8; // updated from offsets_version-43c2aca1168645f1.json
         uintptr_t DataModel_Workspace = 360;
 
         // Instance
@@ -47,7 +47,7 @@ namespace rbx
         uintptr_t Instance_Name = 0xA8; // live revalidated dd5930ab197f4590 (Workspace name confirmed)
         uintptr_t Instance_NameContainer = 0; // FILL: legacy alias; Instance_Name(+0xA8) is the live field
         uintptr_t Instance_This = 0; // FILL: not anchored on dd5930ab197f4590
-        uintptr_t Instance_Parent = 0x58; // 70bb796-carried // FILL: NOT confirmed (pointed to ContentProvider from Workspace on dd5930ab197f4590)
+        uintptr_t Instance_Parent = 0x48; // updated from offsets_version-43c2aca1168645f1.json // 70bb796-carried // FILL: NOT confirmed (pointed to ContentProvider from Workspace on dd5930ab197f4590)
         uintptr_t Instance_Primitive = 0x148; // 70bb796-carried
         uintptr_t Instance_ClassBase = 0x1400; // 70bb796-carried
         uintptr_t Instance_AttributeContainer = 0x38; // 70bb796-carried
@@ -63,7 +63,7 @@ namespace rbx
         uintptr_t World_worldStepsPerSec = 2160;
 
         // Camera
-        uintptr_t Camera_CameraSubject = 176;
+        uintptr_t Camera_CameraSubject = 0xB8; // updated from offsets_version-43c2aca1168645f1.json
         uintptr_t Camera_CameraType = 288;      // hub build; dump 70bb796 reports 0x120
         // Camera (dump 70bb79661b974de9). CFrame = rot 3x3 row-major @ 0xC0 + pos @ 0xE4 (48 bytes).
         // Aim por camera escreve CFrame inteiro (rot+pos) para nao piscar posicao.
@@ -157,12 +157,12 @@ namespace rbx
         uintptr_t Lighting_EnvironmentDiffuseScale = 260;
         uintptr_t Lighting_EnvironmentSpecularScale = 264;
         uintptr_t Lighting_ExposureCompensation = 268;
-        uintptr_t Lighting_FogColor = 220;
+        uintptr_t Lighting_FogColor = 0xFC; // updated from offsets_version-43c2aca1168645f1.json
         uintptr_t Lighting_FogEnd = 276;
         uintptr_t Lighting_FogStart = 280;
         uintptr_t Lighting_GeographicLatitude = 284;
-        uintptr_t Lighting_GlobalShadows = 306;
-        uintptr_t Lighting_OutdoorAmbient = 232;
+        uintptr_t Lighting_GlobalShadows = 0x148; // updated from offsets_version-43c2aca1168645f1.json
+        uintptr_t Lighting_OutdoorAmbient = 0x108; // updated from offsets_version-43c2aca1168645f1.json
         uintptr_t Lighting_Sky = 440;
 
         uintptr_t Atmosphere_Color = 160;
@@ -256,7 +256,7 @@ namespace rbx
     inline Offsets g_offsets;
 
     // ---------------------------------------------------------------------------
-    // rbx::fn — function-level RVAs parsed from offsets.h (same version as the json).
+    // rbx::fn Ã¢â‚¬â€ function-level RVAs parsed from offsets.h (same version as the json).
     // These are raw RVAs. Resolve with invoke_fn<Signature>(rbx::fn::get_property) etc.
     // The operator must confirm the calling convention/signature against the target build.
     // ---------------------------------------------------------------------------
