@@ -2,6 +2,9 @@
 
 External Roblox overlay written in C++20 (Win32 + DirectX 11 + Dear ImGui). It reads Roblox process memory from outside the game process and draws an overlay (ESP, aim assist, HUD/radar, and other toggles). No DLL injection.
 
+![pfp of external](1e30e7e9c6e740e9ab66382583080c30.gif)
+
+
 ## Quick start (use the prebuilt EXE)
 
 1. Download this repository as ZIP (Code -> Download ZIP) and extract it.
