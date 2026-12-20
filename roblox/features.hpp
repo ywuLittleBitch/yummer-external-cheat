@@ -179,6 +179,9 @@ namespace rbx
         float move_jumppower = 80.f;
         bool move_noclip = false;
         bool move_inf_jump = false;
+        bool move_bunny_hop = false;
+        keybind_t move_bunny_hop_key{ ImGuiKey_None, false, false, false, false, keybind_mode_toggle };
+        float move_bunny_hop_interval = 0.05f; // seconds between hops (0 = every grounded frame)
         bool move_spinbot = false;
         float move_spin_speed = 12.f;
         bool move_click_tp = false;
@@ -320,6 +323,7 @@ namespace rbx
         bool has_aim_target_ = false;
         float trigger_timer_ = 0.f;
         bool inf_jump_prev_space_ = false;
+        float bunny_hop_next_time_ = 0.f;
         bool click_tp_prev_ = false;
         Vec3 fly_anchor_pos_{};
         bool fly_has_anchor_ = false;

@@ -320,6 +320,7 @@ namespace rbx
         static bool prev_menu_key = false;
         static bool prev_panic_key = false;
         static bool prev_fly_key = false;
+        static bool prev_bunny_hop_key = false;
         static float attach_timer = 0.f;
 
         if (g_cfg.menu_key.key != ImGuiKey_None && !g_cfg.menu_key.capturing)
@@ -350,6 +351,23 @@ namespace rbx
             {
                 if (is_keybind_active(g_cfg.move_fly_key, prev_fly_key))
                     g_cfg.move_fly = !g_cfg.move_fly;
+            }
+        }
+
+        if (g_cfg.move_bunny_hop_key.key != ImGuiKey_None && !g_cfg.move_bunny_hop_key.capturing)
+        {
+            if (g_cfg.move_bunny_hop_key.mode == keybind_mode_toggle)
+            {
+                if (is_keybind_active(g_cfg.move_bunny_hop_key, prev_bunny_hop_key))
+                    g_cfg.move_bunny_hop = !g_cfg.move_bunny_hop;
+            }
+            else if (g_cfg.move_bunny_hop_key.mode == keybind_mode_hold)
+            {
+                g_cfg.move_bunny_hop = is_keybind_active(g_cfg.move_bunny_hop_key, prev_bunny_hop_key);
+            }
+            else if (g_cfg.move_bunny_hop_key.mode == keybind_mode_always)
+            {
+                g_cfg.move_bunny_hop = true;
             }
         }
 
@@ -693,6 +711,33 @@ namespace rbx
                 g_sdk.set_local_velocity(vel);
             }
             inf_jump_prev_space_ = space_down;
+        }
+
+        // Bunny hop: when Space is held and the local player is on/near the ground,
+        // write an upward velocity pulse on a configurable interval.
+        if (g_cfg.move_bunny_hop && g_memory.is_roblox_foreground())
+        {
+            const bool space_down = (::GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
+            if (space_down)
+            {
+                const bool grounded = std::fabs(snap.local.velocity.y) < 6.f;
+                const float interval = (g_cfg.move_bunny_hop_interval < 0.f) ? 0.f : g_cfg.move_bunny_hop_interval;
+                if (grounded && total_time >= bunny_hop_next_time_)
+                {
+                    Vec3 vel = snap.local.velocity;
+                    vel.y = g_cfg.move_jumppower_enabled ? g_cfg.move_jumppower : 55.f;
+                    g_sdk.set_local_velocity(vel);
+                    bunny_hop_next_time_ = total_time + interval;
+                }
+            }
+            else
+            {
+                bunny_hop_next_time_ = 0.f;
+            }
+        }
+        else if (!g_cfg.move_bunny_hop)
+        {
+            bunny_hop_next_time_ = 0.f;
         }
 
         if (g_cfg.move_spinbot)
@@ -1645,6 +1690,14 @@ namespace rbx
         f << "move_jumppower=" << g_cfg.move_jumppower << "\n";
         f << "move_noclip=" << (g_cfg.move_noclip ? 1 : 0) << "\n";
         f << "move_inf_jump=" << (g_cfg.move_inf_jump ? 1 : 0) << "\n";
+        f << "move_bunny_hop=" << (g_cfg.move_bunny_hop ? 1 : 0) << "\n";
+        f << "move_bunny_hop_key_key=" << static_cast<int>(g_cfg.move_bunny_hop_key.key) << "\n";
+        f << "move_bunny_hop_key_ctrl=" << (g_cfg.move_bunny_hop_key.ctrl ? 1 : 0) << "\n";
+        f << "move_bunny_hop_key_shift=" << (g_cfg.move_bunny_hop_key.shift ? 1 : 0) << "\n";
+        f << "move_bunny_hop_key_alt=" << (g_cfg.move_bunny_hop_key.alt ? 1 : 0) << "\n";
+        f << "move_bunny_hop_key_super=" << (g_cfg.move_bunny_hop_key.super ? 1 : 0) << "\n";
+        f << "move_bunny_hop_key_mode=" << static_cast<int>(g_cfg.move_bunny_hop_key.mode) << "\n";
+        f << "move_bunny_hop_interval=" << g_cfg.move_bunny_hop_interval << "\n";
         f << "move_spinbot=" << (g_cfg.move_spinbot ? 1 : 0) << "\n";
         f << "move_spin_speed=" << g_cfg.move_spin_speed << "\n";
         f << "move_click_tp=" << (g_cfg.move_click_tp ? 1 : 0) << "\n";
@@ -1934,6 +1987,14 @@ namespace rbx
             if (k == "move_jumppower") g_cfg.move_jumppower = as_float(g_cfg.move_jumppower);
             if (k == "move_noclip") g_cfg.move_noclip = as_bool();
             if (k == "move_inf_jump") g_cfg.move_inf_jump = as_bool();
+            if (k == "move_bunny_hop") g_cfg.move_bunny_hop = as_bool();
+            if (k == "move_bunny_hop_key_key") g_cfg.move_bunny_hop_key.key = as_int(g_cfg.move_bunny_hop_key.key);
+            if (k == "move_bunny_hop_key_ctrl") g_cfg.move_bunny_hop_key.ctrl = as_bool();
+            if (k == "move_bunny_hop_key_shift") g_cfg.move_bunny_hop_key.shift = as_bool();
+            if (k == "move_bunny_hop_key_alt") g_cfg.move_bunny_hop_key.alt = as_bool();
+            if (k == "move_bunny_hop_key_super") g_cfg.move_bunny_hop_key.super = as_bool();
+            if (k == "move_bunny_hop_key_mode") g_cfg.move_bunny_hop_key.mode = as_int(g_cfg.move_bunny_hop_key.mode);
+            if (k == "move_bunny_hop_interval") g_cfg.move_bunny_hop_interval = as_float(g_cfg.move_bunny_hop_interval);
             if (k == "move_spinbot") g_cfg.move_spinbot = as_bool();
             if (k == "move_spin_speed") g_cfg.move_spin_speed = as_float(g_cfg.move_spin_speed);
             if (k == "move_click_tp") g_cfg.move_click_tp = as_bool();

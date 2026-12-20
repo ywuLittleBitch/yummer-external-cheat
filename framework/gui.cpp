@@ -916,6 +916,13 @@ void c_gui::render()
 
 					widgets->checkbox("Noclip", "Clear CanCollide flag on character parts", &rbx::g_cfg.move_noclip, title_status_danger);
 					widgets->checkbox("Infinite Air Jump", "Press Space mid-air to boost up", &rbx::g_cfg.move_inf_jump, title_status_warning);
+					widgets->checkbox("Bunny Hop", "Auto-jumps on a timer while Space is held (grounded)", &rbx::g_cfg.move_bunny_hop, title_status_warning);
+					if (const c_vec2 d = begin_visual_details(&rbx::g_cfg.move_bunny_hop); d.x >= 0.f)
+					{
+						widgets->keybind("Bunny Hop Key", "Toggle/hold bunny hop", &rbx::g_cfg.move_bunny_hop_key);
+						widgets->slider("Hop Interval", "Seconds between hops (0 = every grounded frame)", &rbx::g_cfg.move_bunny_hop_interval, 0.f, 1.0f, "%.2fs");
+						end_visual_details(d);
+					}
 					widgets->checkbox("Spinbot", "Rotate HumanoidRootPart yaw continuously", &rbx::g_cfg.move_spinbot, title_status_warning);
 					if (const c_vec2 d = begin_visual_details(&rbx::g_cfg.move_spinbot); d.x >= 0.f)
 					{
