@@ -1350,7 +1350,7 @@ static bool keybind_capture_physical_input(keybind_t* bind)
 static std::string keybind_display_name(const keybind_t& bind)
 {
 	if (bind.key == ImGuiKey_None)
-		return "Unbound";
+		return "Empty";
 
 	const ImGuiKey key = static_cast<ImGuiKey>(bind.key);
 	const char* key_name = ImGui::GetKeyName(key);
@@ -1377,6 +1377,13 @@ static void keybind_assign(keybind_t* bind, ImGuiKey key)
 {
 	ImGuiIO& io = ImGui::GetIO();
 
+	// Delete binds as "empty" (cleared) for quick unbind.
+	if (key == ImGuiKey_Delete)
+	{
+		keybind_clear(bind);
+		return;
+	}
+
 	bind->key = key;
 	bind->ctrl = (io.KeyCtrl || keybind_vk_down(VK_CONTROL)) && !keybind_is_ctrl(key);
 	bind->shift = (io.KeyShift || keybind_vk_down(VK_SHIFT)) && !keybind_is_shift(key);
@@ -1396,7 +1403,7 @@ static void keybind_clear(keybind_t* bind)
 
 static bool keybind_capture_input(keybind_t* bind)
 {
-	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false))
 	{
 		keybind_clear(bind);
 		return true;
