@@ -14,9 +14,12 @@
 #include <tchar.h>
 #include <d3d11.h>
 #include <dwmapi.h>
+#include <wincodec.h>
 #include <chrono>
+#include <algorithm>
 #include <commdlg.h>
 #include <atomic>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -47,9 +50,78 @@ bool CreateDeviceD3D(HWND hWnd);
 void CleanupDeviceD3D();
 void CreateRenderTarget();
 void CleanupRenderTarget();
-void WarmFonts();
+void WarmFonts(float splash_name_font_key);
 void SyncOverlayBounds(HWND hWnd);
 LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+static ID3D11ShaderResourceView* g_splash_srv = nullptr;
+static int g_splash_w = 0;
+static int g_splash_h = 0;
+static bool LoadTextureFromFileWIC(const wchar_t* filename, ID3D11ShaderResourceView** out_srv, int* out_w, int* out_h)
+{
+    if (!g_pd3dDevice || !filename || !out_srv) return false;
+    *out_srv = nullptr; if (out_w) *out_w = 0; if (out_h) *out_h = 0;
+    IWICImagingFactory* factory = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+    if (FAILED(hr) || !factory) return false;
+    IWICBitmapDecoder* decoder = nullptr;
+    hr = factory->CreateDecoderFromFilename(filename, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder);
+    if (FAILED(hr) || !decoder) { factory->Release(); return false; }
+    IWICBitmapFrameDecode* frame = nullptr;
+    hr = decoder->GetFrame(0, &frame);
+    if (FAILED(hr) || !frame) { decoder->Release(); factory->Release(); return false; }
+    IWICFormatConverter* converter = nullptr;
+    hr = factory->CreateFormatConverter(&converter);
+    if (FAILED(hr) || !converter) { frame->Release(); decoder->Release(); factory->Release(); return false; }
+    hr = converter->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) { converter->Release(); frame->Release(); decoder->Release(); factory->Release(); return false; }
+    UINT w = 0, h = 0; frame->GetSize(&w, &h);
+    if (!w || !h) { converter->Release(); frame->Release(); decoder->Release(); factory->Release(); return false; }
+    std::vector<unsigned char> pixels((size_t)w * (size_t)h * 4);
+    hr = converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data());
+    converter->Release(); frame->Release(); decoder->Release(); factory->Release();
+    if (FAILED(hr)) return false;
+    D3D11_TEXTURE2D_DESC desc = {};
+    desc.Width = w; desc.Height = h; desc.MipLevels = 1; desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA sub = {}; sub.pSysMem = pixels.data(); sub.SysMemPitch = w * 4;
+    ID3D11Texture2D* tex = nullptr;
+    hr = g_pd3dDevice->CreateTexture2D(&desc, &sub, &tex);
+    if (FAILED(hr) || !tex) return false;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format = desc.Format; srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; srvDesc.Texture2D.MipLevels = 1;
+    hr = g_pd3dDevice->CreateShaderResourceView(tex, &srvDesc, out_srv);
+    tex->Release();
+    if (FAILED(hr) || !*out_srv) return false;
+    if (out_w) *out_w = (int)w; if (out_h) *out_h = (int)h;
+    return true;
+}
+
+// Splash art: the loaded texture spins in place as a quad, aspect preserved.
+// The source has transparent corners, so only the round art is visible while rotating.
+static void DrawRotatingSplash(ImDrawList* fg, const ImVec2& center, float side, float angle_rad)
+{
+    if (!fg || !g_splash_srv || g_splash_w <= 0 || g_splash_h <= 0)
+        return;
+
+    const float aspect = (float)g_splash_w / (float)g_splash_h;
+    const float w = (aspect >= 1.0f) ? side : side * aspect;
+    const float h = (aspect >= 1.0f) ? side / aspect : side;
+    const float hw = w * 0.5f;
+    const float hh = h * 0.5f;
+    const float c = std::cos(angle_rad);
+    const float s = std::sin(angle_rad);
+    const auto corner = [&](float x, float y)
+    {
+        return ImVec2(center.x + x * c - y * s, center.y + x * s + y * c);
+    };
+
+    fg->AddImageQuad((ImTextureID)g_splash_srv,
+        corner(-hw, -hh), corner(hw, -hh), corner(hw, hh), corner(-hw, hh),
+        ImVec2(0.0f, 0.0f), ImVec2(1.0f, 0.0f), ImVec2(1.0f, 1.0f), ImVec2(0.0f, 1.0f),
+        IM_COL32(255, 255, 255, 255));
+}
 
 // Plain-text diagnostic log next to the executable: a silent exit is a bug,
 // every failure path writes a line here before it bails.
@@ -108,7 +180,25 @@ int main(int, char**)
     const int screen_w = ::GetSystemMetrics(SM_CXSCREEN);
     const int screen_h = ::GetSystemMetrics(SM_CYSCREEN);
 
-    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0L, 0L, GetModuleHandle(nullptr), nullptr, nullptr, nullptr, nullptr, L"YummerOverlayClass", nullptr };
+    // Splash footprint: the spinning art is 30% of the monitor's short side and the
+    // author name is 18% of that footprint. font->get() bakes glyphs at
+    // size * (stored_dpi / 100) inside fonts.cpp, so divide the DPI factor out
+    // to land on the exact pixel size on screen.
+    const float splash_side_px = (float)(std::min)(screen_w, screen_h) * 0.30f;
+    const float splash_name_px = (std::max)(24.0f, splash_side_px * 0.18f);
+    const float splash_dpi_scale = (float)(std::max)(1, var->gui.stored_dpi) / 100.0f;
+    const float splash_name_font_key = splash_name_px / splash_dpi_scale;
+
+    HICON hAppIcon = (HICON)::LoadImageW(GetModuleHandle(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
+    if (!hAppIcon)
+    {
+        // Fallback: load from file next to exe/assets
+        hAppIcon = (HICON)::LoadImageW(nullptr, L"assets\\avatar.ico", IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+        if (!hAppIcon)
+            hAppIcon = (HICON)::LoadImageW(nullptr, L"avatar.ico", IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+    }
+    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0L, 0L, GetModuleHandle(nullptr), hAppIcon, nullptr, nullptr, nullptr, L"YummerOverlayClass", nullptr };
+    wc.hIconSm = hAppIcon;
     ::RegisterClassExW(&wc);
 
     HWND hwnd = ::CreateWindowExW(
@@ -118,6 +208,12 @@ int main(int, char**)
         WS_POPUP,
         0, 0, screen_w, screen_h,
         nullptr, nullptr, wc.hInstance, nullptr);
+
+    if (hAppIcon)
+    {
+        ::SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hAppIcon);
+        ::SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hAppIcon);
+    }
 
     ::SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), 255, LWA_ALPHA);
     MARGINS margins = { -1 };
@@ -152,13 +248,15 @@ int main(int, char**)
 
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_pd3dDevice, g_pd3dDeviceContext);
-    WarmFonts();
+    WarmFonts(splash_name_font_key);
     font->update();
 
     const auto start_tp = std::chrono::steady_clock::now();
     auto prev_tp = start_tp;
 
     bool done = false;
+    const auto splash_start = std::chrono::steady_clock::now();
+    const float splash_duration = 4.0f;
     while (!done)
     {
         MSG msg;
@@ -274,14 +372,67 @@ int main(int, char**)
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
+        const float splash_elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - splash_start).count();
+        const bool splash_active = (splash_elapsed < splash_duration);
+
         // Render ESP, 2D Radar, Aimbot FOV, Crosshair, and Watermark
-        rbx::g_features.render_overlay(ImGui::GetBackgroundDrawList());
+        if (!splash_active)
+            rbx::g_features.render_overlay(ImGui::GetBackgroundDrawList());
+
+        // Splash / loading screen: only the spinning art, the author name and the load bar.
+        if (splash_active)
+        {
+            ImDrawList* fg = ImGui::GetForegroundDrawList();
+            const ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+            const float progress = std::clamp(splash_elapsed / splash_duration, 0.0f, 1.0f);
+            // One full turn per second for the whole load, independent of its length.
+            const float angle = splash_elapsed * 6.28318530717958647692f;
+
+            // Footprint = 30% of the monitor's short side.
+            const float side = (std::max)(1.0f, (std::min)(io.DisplaySize.x, io.DisplaySize.y) * 0.30f);
+            const float aspect = (g_splash_w > 0 && g_splash_h > 0) ? (float)g_splash_w / (float)g_splash_h : 1.0f;
+            const float img_h = (aspect >= 1.0f) ? side / aspect : side;
+
+            const char* title = "ywuLittleBitch";
+            ImFont* name_font = font->get(inter_semibold, splash_name_font_key);
+            const float name_px = side * 0.18f;
+            const ImVec2 name_dim = name_font
+                ? name_font->CalcTextSizeA(name_px, FLT_MAX, 0.0f, title)
+                : ImGui::CalcTextSize(title);
+
+            const float gap_img_name = side * 0.055f;
+            const float gap_name_bar = side * 0.05f;
+            const float bar_w = side;
+            const float bar_h = (std::max)(8.0f, side * 0.04f);
+            const float stack_h = img_h + gap_img_name + name_dim.y + gap_name_bar + bar_h;
+            const float top = center.y - stack_h * 0.5f;
+
+            if (g_splash_srv)
+                DrawRotatingSplash(fg, ImVec2(center.x, top + img_h * 0.5f), side, angle);
+
+            // Author name, large, sitting directly above the bar.
+            const float name_y = top + img_h + gap_img_name;
+            const ImU32 name_col = IM_COL32(240, 240, 245, 255);
+            if (name_font)
+                fg->AddText(name_font, name_px, ImVec2(center.x - name_dim.x * 0.5f, name_y), name_col, title);
+            else
+                fg->AddText(ImVec2(center.x - name_dim.x * 0.5f, name_y), name_col, title);
+
+            // Loading bar, white fill over a dark track.
+            const float bar_y = name_y + name_dim.y + gap_name_bar;
+            const ImVec2 b0(center.x - bar_w * 0.5f, bar_y);
+            const ImVec2 b1(center.x + bar_w * 0.5f, bar_y + bar_h);
+            const float bar_rounding = bar_h * 0.5f;
+            fg->AddRectFilled(b0, b1, IM_COL32(55, 55, 60, 255), bar_rounding);
+            const float fill_w = bar_w * progress;
+            if (fill_w > 1.0f)
+                fg->AddRectFilled(b0, ImVec2(b0.x + fill_w, b1.y), IM_COL32(255, 255, 255, 255), bar_rounding);
+        }
 
         // Render Lumin Control Panel when menu is toggled open
-        if (rbx::g_cfg.menu_open)
+        if (!splash_active && rbx::g_cfg.menu_open)
         {
             gui->render();
-            // standalone ESP preview window — ported 3D model + live ESP geometry
             esp_model::draw_window();
         }
 
@@ -381,12 +532,32 @@ bool CreateDeviceD3D(HWND hWnd)
 
     CreateRenderTarget();
     bg_image::init(g_pd3dDevice, g_pd3dDeviceContext);
+    avatar_image::init(g_pd3dDevice, g_pd3dDeviceContext);
+    // Load profile avatar (bundled next to exe/assets)
+    if (!avatar_image::load("icon.jpg")) {
+        if (!avatar_image::load("assets\\icon.jpg")) {
+            if (!avatar_image::load("assets\\avatar.jpg")) {
+                avatar_image::load("avatar.jpg");
+            }
+        }
+    }
+
+    // Splash screen image
+    if (!LoadTextureFromFileWIC(L"splash.jpg", &g_splash_srv, &g_splash_w, &g_splash_h)) {
+        if (!LoadTextureFromFileWIC(L"assets\\splash.jpg", &g_splash_srv, &g_splash_w, &g_splash_h)) {
+            if (!LoadTextureFromFileWIC(L"assets\\splash.png", &g_splash_srv, &g_splash_w, &g_splash_h)) {
+                LoadTextureFromFileWIC(L"splash.png", &g_splash_srv, &g_splash_w, &g_splash_h);
+            }
+        }
+    }
     return true;
 }
 
 void CleanupDeviceD3D()
 {
     CleanupRenderTarget();
+    if (g_splash_srv) { g_splash_srv->Release(); g_splash_srv = nullptr; }
+    avatar_image::shutdown();
     bg_image::shutdown();
     if (g_pSwapChain) { g_pSwapChain->Release(); g_pSwapChain = nullptr; }
     if (g_pd3dDeviceContext) { g_pd3dDeviceContext->Release(); g_pd3dDeviceContext = nullptr; }
@@ -410,7 +581,7 @@ void CleanupRenderTarget()
     if (g_mainRenderTargetView) { g_mainRenderTargetView->Release(); g_mainRenderTargetView = nullptr; }
 }
 
-void WarmFonts()
+void WarmFonts(float splash_name_font_key)
 {
     font->get(inter_medium, 10);
     font->get(inter_medium, 11);
@@ -426,6 +597,9 @@ void WarmFonts()
     font->get_file(icon_font_path(), 10.5f, true);
     font->get_file(icon_font_path(), 13.5f, true);
     font->get_file("C:\\Windows\\Fonts\\segmdl2.ttf", 11.f, true);
+    // Dedicated bake for the big author name on the splash so it is not an
+    // upscaled 40px glyph run.
+    font->get(inter_semibold, splash_name_font_key);
 }
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);

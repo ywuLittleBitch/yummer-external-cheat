@@ -1,4 +1,5 @@
 #include "../headers/includes.h"
+#include "../background/background.h"
 
 #include <Windows.h>
 #include <array>
@@ -718,16 +719,26 @@ void c_widgets::brand_header(std::string name, std::string subtitle)
 	draw->rect_filled(window->DrawList, mark.Min + s_(3, 3), mark.Max - s_(3, 3), draw->get_clr(clr->accent, 0.12f), s_(8));
 
 	const c_vec2 center = mark.GetCenter();
-	draw->circle_filled(window->DrawList, center, s_(12), draw->get_clr(clr->accent, 0.08f), s_(999));
-	draw->line(window->DrawList, center + s_(0, -13), center + s_(0, 12), draw->get_clr(clr->accent), s_(2));
-	draw->circle_filled(window->DrawList, center + s_(0, -3), s_(5), draw->get_clr(clr->accent), s_(999));
-	draw->circle_filled(window->DrawList, center + s_(0, -3), s_(2), draw->get_clr(clr->black, 0.38f), s_(999));
-	draw->line(window->DrawList, center + s_(0, 3), center + s_(-8, 13), draw->get_clr(clr->accent, 0.85f), s_(1.5f));
-	draw->line(window->DrawList, center + s_(0, 3), center + s_(8, 13), draw->get_clr(clr->accent, 0.85f), s_(1.5f));
-	draw->rect_filled(window->DrawList, mark.Min + s_(6, 23), mark.Min + s_(9, 29), draw->get_clr(clr->white, 0.18f), s_(1));
-	draw->rect_filled(window->DrawList, mark.Min + s_(11, 20), mark.Min + s_(14, 29), draw->get_clr(clr->white, 0.18f), s_(1));
-	draw->rect_filled(window->DrawList, mark.Min + s_(20, 21), mark.Min + s_(23, 29), draw->get_clr(clr->white, 0.18f), s_(1));
-	draw->rect_filled(window->DrawList, mark.Min + s_(25, 24), mark.Min + s_(28, 29), draw->get_clr(clr->white, 0.18f), s_(1));
+	if (ID3D11ShaderResourceView* avatar = avatar_image::texture())
+	{
+		// Draw avatar image clipped to a rounded rect (matches header card).
+		window->DrawList->PushClipRect(mark.Min, mark.Max, true);
+		window->DrawList->AddImageRounded((ImTextureID)avatar, mark.Min, mark.Max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255), s_(8));
+		window->DrawList->PopClipRect();
+	}
+	else
+	{
+		draw->circle_filled(window->DrawList, center, s_(12), draw->get_clr(clr->accent, 0.08f), s_(999));
+		draw->line(window->DrawList, center + s_(0, -13), center + s_(0, 12), draw->get_clr(clr->accent), s_(2));
+		draw->circle_filled(window->DrawList, center + s_(0, -3), s_(5), draw->get_clr(clr->accent), s_(999));
+		draw->circle_filled(window->DrawList, center + s_(0, -3), s_(2), draw->get_clr(clr->black, 0.38f), s_(999));
+		draw->line(window->DrawList, center + s_(0, 3), center + s_(-8, 13), draw->get_clr(clr->accent, 0.85f), s_(1.5f));
+		draw->line(window->DrawList, center + s_(0, 3), center + s_(8, 13), draw->get_clr(clr->accent, 0.85f), s_(1.5f));
+		draw->rect_filled(window->DrawList, mark.Min + s_(6, 23), mark.Min + s_(9, 29), draw->get_clr(clr->white, 0.18f), s_(1));
+		draw->rect_filled(window->DrawList, mark.Min + s_(11, 20), mark.Min + s_(14, 29), draw->get_clr(clr->white, 0.18f), s_(1));
+		draw->rect_filled(window->DrawList, mark.Min + s_(20, 21), mark.Min + s_(23, 29), draw->get_clr(clr->white, 0.18f), s_(1));
+		draw->rect_filled(window->DrawList, mark.Min + s_(25, 24), mark.Min + s_(28, 29), draw->get_clr(clr->white, 0.18f), s_(1));
+	}
 	draw->text_clipped(window->DrawList, font->get(inter_semibold, 13), inner.Min + s_(44, 2), inner.Max,
 		draw->get_clr(clr->white), name.data(), 0, 0, { 0, 0 });
 	draw->text_clipped(window->DrawList, font->get(inter_medium, 11), inner.Min + s_(44, 18), inner.Max,
@@ -1681,6 +1692,7 @@ static unsigned int tab_icon_codepoint(const std::string& icon)
 	if (icon == "match") return 0xF309;    // fi-rr-bullseye
 	if (icon == "squad") return 0xFEA6;    // fi-rr-users
 	if (icon == "stats") return 0xF3A2;    // fi-rr-chart-histogram
+	if (icon == "brush") return 0xF2F7;    // fi-rr-brush
 	return 0;
 }
 

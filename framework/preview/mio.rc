@@ -1,5 +1,6 @@
-// mio.rc — embeds the baked skinned-model blob used by the ESP preview.
-// ID 1 / RT_RCDATA is what esp_model.cpp looks for with FindResourceW.
 #include "winres.h"
 
 1 RCDATA "mio.blob"
+
+// Application icon
+101 ICON "..\\..\\assets\\avatar.ico"

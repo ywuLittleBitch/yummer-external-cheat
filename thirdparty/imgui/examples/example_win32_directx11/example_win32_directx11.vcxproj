@@ -230,7 +230,10 @@
 
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <PostBuildEvent>
-      <Command>copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\yummer_external.exe" &amp;&amp; if not exist "$(ProjectDir)..\..\..\..\bin" mkdir "$(ProjectDir)..\..\..\..\bin" &amp;&amp; copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\bin\yummer_external.exe" &amp;&amp; copy /Y "$(ProjectDir)..\..\..\..\offsets.json" "$(ProjectDir)..\..\..\..\bin\offsets.json"</Command>
+      <Command>copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\yummer_external.exe"
+if not exist "$(ProjectDir)..\..\..\..\bin" mkdir "$(ProjectDir)..\..\..\..\bin"
+copy /Y "$(TargetPath)" "$(ProjectDir)..\..\..\..\bin\yummer_external.exe"
+copy /Y "$(ProjectDir)..\..\..\..\offsets.json" "$(ProjectDir)..\..\..\..\bin\offsets.json"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
 </Project>

@@ -11,6 +11,7 @@ static const ImWchar* get_private_icon_ranges()
         0x2714, 0x2714, // heavy check mark
         0xE70D, 0xE70E, // Segoe MDL2 chevrons
         0xF1E7, 0xF1E7, // fi-rr-backpack
+        0xF2F7, 0xF2F7, // fi-rr-brush
         0xF309, 0xF309, // fi-rr-bullseye
         0xF3A2, 0xF3A2, // fi-rr-chart-histogram
         0xF5F8, 0xF5F8, // fi-rr-eye

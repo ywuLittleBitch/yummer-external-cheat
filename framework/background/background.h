@@ -42,3 +42,13 @@ namespace bg_image
 	// Linha curta para a UI: "1280x720 - 84 frames" / "falhou" / "sem fundo".
 	const char* status();
 }
+
+namespace avatar_image
+{
+	void init(ID3D11Device* device, ID3D11DeviceContext* context);
+	void shutdown();
+	bool load(const char* path);
+	ID3D11ShaderResourceView* texture();
+	int width();
+	int height();
+}

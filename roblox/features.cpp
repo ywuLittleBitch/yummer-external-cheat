@@ -56,19 +56,19 @@ namespace rbx
             return false;
         }
 
-        Vec3 pick_aim_world_pos(const PlayerData& p, const WorldSnapshot& snap, const Vec2& overlay_offset)
+        Vec3 pick_aim_world_pos(const PlayerData& p, const WorldSnapshot& snap, const Vec2& overlay_offset, int bone)
         {
-            if (g_cfg.aim_bone == 0)
+            if (bone == 0)
             {
                 if (p.bones[Bone_Head].valid) return p.bones[Bone_Head].world_pos;
                 return p.head_pos;
             }
-            if (g_cfg.aim_bone == 1)
+            if (bone == 1)
             {
                 if (p.bones[Bone_UpperTorso].valid) return p.bones[Bone_UpperTorso].world_pos;
                 return p.root_pos + Vec3{ 0.f, 0.8f, 0.f };
             }
-            if (g_cfg.aim_bone == 2)
+            if (bone == 2)
                 return p.root_pos;
 
             // Closest bone to crosshair
@@ -91,6 +91,37 @@ namespace rbx
                 }
             }
             return best_pos;
+        }
+
+        // Keyboard injection helper used by anti-AFK key tap: scan code when the layout
+        // maps one (games read scan codes), extended flag for the E0 keys.
+        bool send_key_state(int vk, bool key_up)
+        {
+            if (vk == 0)
+                return false;
+            const UINT scan = ::MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
+            INPUT in{};
+            in.type = INPUT_KEYBOARD;
+            in.ki.wVk = static_cast<WORD>(vk);
+            in.ki.wScan = static_cast<WORD>(scan);
+            in.ki.dwFlags = key_up ? KEYEVENTF_KEYUP : 0;
+            if (scan != 0)
+            {
+                in.ki.dwFlags |= KEYEVENTF_SCANCODE;
+                switch (vk)
+                {
+                case VK_INSERT: case VK_DELETE: case VK_HOME: case VK_END:
+                case VK_PRIOR: case VK_NEXT: case VK_LEFT: case VK_RIGHT:
+                case VK_UP: case VK_DOWN: case VK_NUMLOCK: case VK_DIVIDE:
+                case VK_RCONTROL: case VK_RMENU: case VK_LWIN: case VK_RWIN:
+                case VK_APPS:
+                    in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+                    break;
+                default:
+                    break;
+                }
+            }
+            return ::SendInput(1, &in, sizeof(INPUT)) == 1;
         }
 
         void draw_corner_box(ImDrawList* dl, float x1, float y1, float x2, float y2, ImU32 col, ImU32 outline_col, float thickness, bool outline)
@@ -388,16 +419,23 @@ namespace rbx
         has_cached_snap_ = true;
         const WorldSnapshot& snap = cached_snap_;
 
+        // Input-only feature: runs before the validity gate so a pending release always
+        // completes even if the target detaches mid-pulse.
+        tick_anti_afk(snap, total_time);
+
         if (!snap.valid)
         {
             has_aim_target_ = false;
             current_aim_target.clear();
+            aim_assist_has_target_ = false;
+            aim_assist_accum_ = {};
             world_write_accum_ = 1.f;
             camera_write_accum_ = 1.f;
             return;
         }
 
         tick_aimbot(snap, dt);
+        tick_aim_assist(snap, dt);
         tick_triggerbot(snap, dt);
         tick_movement(snap, dt, total_time);
         tick_world(snap, dt);
@@ -463,7 +501,7 @@ namespace rbx
             if (p.distance_to_local > g_cfg.aim_max_distance)
                 continue;
 
-            Vec3 aim_world = pick_aim_world_pos(p, snap, offset);
+            Vec3 aim_world = pick_aim_world_pos(p, snap, offset, g_cfg.aim_bone);
             if (g_cfg.aim_prediction)
                 aim_world = aim_world + p.velocity * g_cfg.aim_prediction_scale;
 
@@ -584,6 +622,211 @@ namespace rbx
                 ::SendInput(1, &in, sizeof(INPUT));
             }
         }
+    }
+
+    // Aim Assist: gentle cursor pull toward the best target inside the assist circle while
+    // the keybind is active (unbound or always mode = always on). Independent of the Aimbot
+    // engine: never touches Camera.CFrame, never clicks, never takes camera_tools ownership.
+    // Strength is the percent of the remaining screen error corrected per 60 Hz tick.
+    void FeatureEngine::tick_aim_assist(const WorldSnapshot& snap, float dt)
+    {
+        static bool prev_assist_down = false;
+        static bool toggled_assist = false;
+
+        aim_assist_has_target_ = false;
+
+        if (!g_cfg.aim_assist_enabled)
+        {
+            assist_sticky_name_.clear();
+            aim_assist_accum_ = {};
+            return;
+        }
+
+        bool assist_active = false;
+        if (g_cfg.aim_assist_key.key == ImGuiKey_None || g_cfg.aim_assist_key.mode == keybind_mode_always)
+            assist_active = true;
+        else if (g_cfg.aim_assist_key.mode == keybind_mode_toggle)
+        {
+            if (is_keybind_active(g_cfg.aim_assist_key, prev_assist_down))
+                toggled_assist = !toggled_assist;
+            assist_active = toggled_assist;
+        }
+        else
+        {
+            assist_active = is_keybind_active(g_cfg.aim_assist_key, prev_assist_down);
+        }
+
+        if (!assist_active || g_cfg.menu_open || snap.preview_mode || !g_memory.is_roblox_foreground())
+        {
+            assist_sticky_name_.clear();
+            aim_assist_accum_ = {};
+            return;
+        }
+
+        const Vec2 offset = get_roblox_overlay_offset();
+        const Vec2 center{ snap.dimensions.x * 0.5f + offset.x, snap.dimensions.y * 0.5f + offset.y };
+        const float fov = std::max(1.f, g_cfg.aim_assist_fov);
+
+        const PlayerData* best_player = nullptr;
+        Vec2 best_screen{};
+        float best_fov = 1e9f;
+
+        for (const auto& p : snap.players)
+        {
+            if (p.is_local || is_whitelisted(p.name))
+                continue;
+            if (g_cfg.aim_assist_alive_check && p.health <= 0.f)
+                continue;
+            if (g_cfg.aim_assist_team_check && is_same_team(snap, p))
+                continue;
+            if (p.distance_to_local > g_cfg.aim_assist_max_distance)
+                continue;
+
+            const Vec3 aim_world = pick_aim_world_pos(p, snap, offset, g_cfg.aim_assist_bone);
+            Vec2 sp{};
+            if (!world_to_screen(aim_world, snap.view_matrix, snap.dimensions.x, snap.dimensions.y, sp))
+                continue;
+            sp = sp + offset;
+
+            const float fov_dist = sp.dist_to(center);
+            if (fov_dist > fov)
+                continue;
+
+            // Keep the current target while it stays inside the circle; avoids flicker
+            // between two nearby players.
+            if (!assist_sticky_name_.empty() && p.name == assist_sticky_name_)
+            {
+                best_player = &p;
+                best_screen = sp;
+                break;
+            }
+
+            if (fov_dist < best_fov)
+            {
+                best_fov = fov_dist;
+                best_player = &p;
+                best_screen = sp;
+            }
+        }
+
+        if (!best_player)
+        {
+            assist_sticky_name_.clear();
+            aim_assist_accum_ = {};
+            return;
+        }
+
+        aim_assist_has_target_ = true;
+        current_assist_screen_ = best_screen;
+        assist_sticky_name_ = best_player->name;
+
+        const float err_x = best_screen.x - center.x;
+        const float err_y = best_screen.y - center.y;
+        const float err_len = std::sqrt(err_x * err_x + err_y * err_y);
+        const float deadzone = std::max(0.f, g_cfg.aim_assist_deadzone);
+
+        if (err_len <= deadzone)
+        {
+            aim_assist_accum_ = {};
+            return;
+        }
+
+        // Fraction of the remaining error per 60 Hz tick; dt-scaled and capped so a
+        // frame hitch cannot turn the assist into a snap.
+        const float strength = std::clamp(g_cfg.aim_assist_strength, 0.1f, 100.f) / 100.f;
+        const float step = strength * std::clamp(dt * 60.f, 0.f, 2.f);
+        aim_assist_accum_.x += err_x * step;
+        aim_assist_accum_.y += err_y * step;
+
+        const int move_x = static_cast<int>(aim_assist_accum_.x);
+        const int move_y = static_cast<int>(aim_assist_accum_.y);
+        aim_assist_accum_.x -= static_cast<float>(move_x);
+        aim_assist_accum_.y -= static_cast<float>(move_y);
+
+        if (move_x != 0 || move_y != 0)
+        {
+            INPUT in{};
+            in.type = INPUT_MOUSE;
+            in.mi.dx = move_x;
+            in.mi.dy = move_y;
+            in.mi.dwFlags = MOUSEEVENTF_MOVE;
+            ::SendInput(1, &in, sizeof(INPUT));
+        }
+    }
+
+    // Anti-AFK: watches the system-wide idle timer (GetLastInputInfo) and, once the
+    // configured interval passes without any input, injects one small synthetic pulse:
+    // cursor jiggle (+1 px, returned next frame) and/or a tap of the bound key (released
+    // 60 ms later). The return half always completes, even if the feature gets disabled
+    // or the target detaches mid-pulse.
+    void FeatureEngine::tick_anti_afk(const WorldSnapshot& snap, float total_time)
+    {
+        if (anti_afk_pending_ != 0 && total_time >= anti_afk_return_at_)
+        {
+            if ((anti_afk_pending_ & 1) != 0)
+            {
+                INPUT in{};
+                in.type = INPUT_MOUSE;
+                in.mi.dx = -1;
+                in.mi.dwFlags = MOUSEEVENTF_MOVE;
+                ::SendInput(1, &in, sizeof(INPUT));
+            }
+            if ((anti_afk_pending_ & 2) != 0)
+                send_key_state(anti_afk_key_vk_, true);
+            anti_afk_pending_ = 0;
+            anti_afk_key_vk_ = 0;
+        }
+
+        if (!g_cfg.anti_afk_enabled)
+        {
+            anti_afk_idle = 0.f;
+            anti_afk_pulses = 0;
+            return;
+        }
+        if (g_cfg.menu_open || snap.preview_mode || !g_memory.is_roblox_foreground())
+            return;
+
+        LASTINPUTINFO lii{};
+        lii.cbSize = sizeof(lii);
+        if (!::GetLastInputInfo(&lii))
+            return;
+
+        // DWORD subtraction stays wrap-safe across the 49.7-day GetTickCount rollover.
+        const DWORD idle_ms = ::GetTickCount() - lii.dwTime;
+        anti_afk_idle = static_cast<float>(idle_ms) / 1000.f;
+
+        const float interval = std::clamp(g_cfg.anti_afk_interval, 5.f, 600.f);
+        if (anti_afk_pending_ != 0 || anti_afk_idle < interval)
+            return;
+
+        const bool want_mouse = g_cfg.anti_afk_mode == 0 || g_cfg.anti_afk_mode == 2;
+        const int bound_vk = imgui_key_to_vk(static_cast<ImGuiKey>(g_cfg.anti_afk_key.key));
+        const int tap_vk = bound_vk != 0 ? bound_vk : VK_SPACE;
+        const bool tap_held = (::GetAsyncKeyState(tap_vk) & 0x8000) != 0;
+        const bool want_key = (g_cfg.anti_afk_mode == 1 || g_cfg.anti_afk_mode == 2) && !tap_held;
+
+        int pending = 0;
+        if (want_mouse)
+        {
+            INPUT in{};
+            in.type = INPUT_MOUSE;
+            in.mi.dx = 1;
+            in.mi.dwFlags = MOUSEEVENTF_MOVE;
+            if (::SendInput(1, &in, sizeof(INPUT)) == 1)
+                pending |= 1;
+        }
+        if (want_key && send_key_state(tap_vk, false))
+        {
+            anti_afk_key_vk_ = tap_vk;
+            pending |= 2;
+        }
+
+        if (pending == 0)
+            return;
+
+        anti_afk_pending_ = pending;
+        anti_afk_return_at_ = total_time + 0.06f;
+        anti_afk_pulses++;
     }
 
     void FeatureEngine::tick_triggerbot(const WorldSnapshot& snap, float dt)
@@ -987,38 +1230,46 @@ namespace rbx
 
     void FeatureEngine::draw_customize_tab()
     {
-        if (!ImGui::CollapsingHeader("Cores do Hub"))
+        if (!ImGui::CollapsingHeader("Hub Colors", ImGuiTreeNodeFlags_DefaultOpen))
             return;
 
-        ImGui::ColorEdit4("Acento / Linha principal", &g_cfg.cust_accent.x);
-        ImGui::ColorEdit4("Linhas / Bordas", &g_cfg.cust_line.x);
-        ImGui::ColorEdit4("Botão (preenchido)", &g_cfg.cust_btn.x);
-        ImGui::ColorEdit4("Botão (hover)", &g_cfg.cust_btn_hov.x);
-        ImGui::ColorEdit4("Texto comum", &g_cfg.cust_text.x);
-        ImGui::ColorEdit4("Títulos", &g_cfg.cust_title.x);
-        ImGui::ColorEdit4("Fundo do menu", &g_cfg.cust_window.x);
+        ImGui::Checkbox("Enable custom colors", &g_cfg.cust_enabled);
+        ImGui::SameLine();
+        ImGui::TextDisabled("(applies over the current theme)");
+        if (!g_cfg.cust_enabled)
+            ImGui::BeginDisabled();
 
-        ImGui::SliderFloat("Opacidade do fundo do hub", &g_cfg.cust_window.w, 0.f, 1.f, "%.2f");
-        ImGui::SliderFloat("Opacidade das opções (%)", &g_cfg.cust_panel_opacity, 0.f, 100.f, "%.0f%%");
+        ImGui::ColorEdit4("Accent / Main Line", &g_cfg.cust_accent.x);
+        ImGui::ColorEdit4("Lines / Borders", &g_cfg.cust_line.x);
+        ImGui::ColorEdit4("Button (filled)", &g_cfg.cust_btn.x);
+        ImGui::ColorEdit4("Button (hover)", &g_cfg.cust_btn_hov.x);
+        ImGui::ColorEdit4("Body Text", &g_cfg.cust_text.x);
+        ImGui::ColorEdit4("Titles", &g_cfg.cust_title.x);
+        ImGui::ColorEdit4("Menu Background", &g_cfg.cust_window.x);
 
+        ImGui::SliderFloat("Hub background opacity", &g_cfg.cust_window.w, 0.f, 1.f, "%.2f");
+        ImGui::SliderFloat("Option opacity (%)", &g_cfg.cust_panel_opacity, 0.f, 100.f, "%.0f%%");
+
+        if (!g_cfg.cust_enabled)
+            ImGui::EndDisabled();
         ImGui::Separator();
 
-        if (ImGui::CollapsingHeader("Fundo Personalizado (IMG / GIF)"))
+        if (ImGui::CollapsingHeader("Custom Background (IMG / GIF)"))
         {
-            ImGui::Checkbox("Ativar fundo customizado", &g_cfg.bg_img_enabled);
-            ImGui::InputText("Caminho da imagem/GIF", g_cfg.bg_img_path, IM_ARRAYSIZE(g_cfg.bg_img_path));
+            ImGui::Checkbox("Enable custom background", &g_cfg.bg_img_enabled);
+            ImGui::InputText("Image/GIF path", g_cfg.bg_img_path, IM_ARRAYSIZE(g_cfg.bg_img_path));
             ImGui::SameLine();
-            if (ImGui::Button("Escolher Arquivo"))
+            if (ImGui::Button("Choose File"))
             {
                 g_cfg.bg_img_pick_requested = true;
             }
-            ImGui::SliderFloat("Opacidade (%)", &g_cfg.bg_img_opacity, 0.f, 100.f, "%.0f%%");
-            ImGui::SliderFloat("Velocidade animação", &g_cfg.bg_img_speed, 0.f, 5.f, "%.1f");
-            ImGui::SliderFloat("Escurecer (%)", &g_cfg.bg_img_scrim, 0.f, 90.f, "%.0f%%");
-            ImGui::ColorEdit3("Cor do fundo", g_cfg.bg_img_tint);
-            ImGui::SliderFloat("Gama", &g_cfg.bg_img_gamma, 0.1f, 3.f, "%.1f");
-            ImGui::SliderFloat("Brilho", &g_cfg.bg_img_bright, 0.1f, 3.f, "%.1f");
-            if (ImGui::Button("Restaurar padrão"))
+            ImGui::SliderFloat("Opacity (%)", &g_cfg.bg_img_opacity, 0.f, 100.f, "%.0f%%");
+            ImGui::SliderFloat("Animation speed", &g_cfg.bg_img_speed, 0.f, 5.f, "%.1f");
+            ImGui::SliderFloat("Darken (%)", &g_cfg.bg_img_scrim, 0.f, 90.f, "%.0f%%");
+            ImGui::ColorEdit3("Background color", g_cfg.bg_img_tint);
+            ImGui::SliderFloat("Gamma", &g_cfg.bg_img_gamma, 0.1f, 3.f, "%.1f");
+            ImGui::SliderFloat("Brightness", &g_cfg.bg_img_bright, 0.1f, 3.f, "%.1f");
+            if (ImGui::Button("Restore defaults"))
             {
                 g_cfg.bg_img_tint[0] = g_cfg.bg_img_tint[1] = g_cfg.bg_img_tint[2] = 1.f;
                 g_cfg.bg_img_gamma = 1.f;
@@ -1031,16 +1282,16 @@ namespace rbx
 
         ImGui::Separator();
 
-        if (ImGui::CollapsingHeader("Salvamento Automático"))
+        if (ImGui::CollapsingHeader("Auto-Save"))
         {
-            ImGui::Checkbox("Salvar config sozinho", &g_cfg.autosave_enabled);
-            ImGui::SliderFloat("Intervalo (s)", &g_cfg.autosave_every, 5.f, 300.f, "%.0fs");
-            if (ImGui::Button("Salvar agora"))
+            ImGui::Checkbox("Auto-save config", &g_cfg.autosave_enabled);
+            ImGui::SliderFloat("Interval (s)", &g_cfg.autosave_every, 5.f, 300.f, "%.0fs");
+            if (ImGui::Button("Save now"))
             {
                 if (g_features.save_config("lumin_roblox.cfg"))
-                    notify->add_notify("Config Salva", "lumin_roblox.cfg", success);
+                    notify->add_notify("Config Saved", "lumin_roblox.cfg", success);
                 else
-                    notify->add_notify("Erro", "Não foi possível salvar", error);
+                    notify->add_notify("Error", "Could not save config", error);
             }
         }
     }
@@ -1429,20 +1680,30 @@ namespace rbx
 
     void FeatureEngine::draw_aim_visuals(ImDrawList* dl, const WorldSnapshot& snap)
     {
-        if (!g_cfg.aim_enabled)
-            return;
-
         const ImVec2 center{ snap.dimensions.x * 0.5f, snap.dimensions.y * 0.5f };
-        if (g_cfg.aim_draw_fov)
+
+        if (g_cfg.aim_enabled && g_cfg.aim_draw_fov)
         {
             dl->AddCircle(center, g_cfg.aim_fov, IM_COL32(0, 0, 0, 140), 64, 2.5f);
             dl->AddCircle(center, g_cfg.aim_fov, to_u32(g_cfg.aim_fov_color), 64, 1.3f);
         }
 
-        if (g_cfg.aim_draw_target_line && has_aim_target_)
+        if (g_cfg.aim_enabled && g_cfg.aim_draw_target_line && has_aim_target_)
         {
             dl->AddLine(center, to_imvec2(current_target_screen_), IM_COL32(255, 95, 110, 210), 1.4f);
             dl->AddCircleFilled(to_imvec2(current_target_screen_), 4.f, IM_COL32(255, 95, 110, 230));
+        }
+
+        if (g_cfg.aim_assist_enabled && g_cfg.aim_assist_draw_fov)
+        {
+            dl->AddCircle(center, g_cfg.aim_assist_fov, IM_COL32(0, 0, 0, 140), 64, 2.5f);
+            dl->AddCircle(center, g_cfg.aim_assist_fov, IM_COL32(120, 220, 255, 200), 64, 1.3f);
+        }
+
+        if (g_cfg.aim_assist_enabled && aim_assist_has_target_)
+        {
+            dl->AddLine(center, to_imvec2(current_assist_screen_), IM_COL32(120, 220, 255, 160), 1.1f);
+            dl->AddCircleFilled(to_imvec2(current_assist_screen_), 3.f, IM_COL32(120, 220, 255, 220));
         }
     }
 
@@ -1591,6 +1852,18 @@ namespace rbx
         f << "aim_draw_fov=" << (g_cfg.aim_draw_fov ? 1 : 0) << "\n";
         f << "aim_draw_target_line=" << (g_cfg.aim_draw_target_line ? 1 : 0) << "\n";
         wvec4("aim_fov_color", g_cfg.aim_fov_color);
+
+        // Aim Assist
+        f << "aim_assist_enabled=" << (g_cfg.aim_assist_enabled ? 1 : 0) << "\n";
+        wkey("aim_assist_key", g_cfg.aim_assist_key);
+        f << "aim_assist_bone=" << g_cfg.aim_assist_bone << "\n";
+        f << "aim_assist_fov=" << g_cfg.aim_assist_fov << "\n";
+        f << "aim_assist_strength=" << g_cfg.aim_assist_strength << "\n";
+        f << "aim_assist_deadzone=" << g_cfg.aim_assist_deadzone << "\n";
+        f << "aim_assist_max_distance=" << g_cfg.aim_assist_max_distance << "\n";
+        f << "aim_assist_team_check=" << (g_cfg.aim_assist_team_check ? 1 : 0) << "\n";
+        f << "aim_assist_alive_check=" << (g_cfg.aim_assist_alive_check ? 1 : 0) << "\n";
+        f << "aim_assist_draw_fov=" << (g_cfg.aim_assist_draw_fov ? 1 : 0) << "\n";
 
         // Triggerbot & Crosshair
         f << "trigger_enabled=" << (g_cfg.trigger_enabled ? 1 : 0) << "\n";
@@ -1743,6 +2016,12 @@ namespace rbx
         f << "env_water_wave_size=" << g_cfg.env_water_wave_size << "\n";
         f << "env_water_wave_speed=" << g_cfg.env_water_wave_speed << "\n";
 
+        // Anti-AFK
+        f << "anti_afk_enabled=" << (g_cfg.anti_afk_enabled ? 1 : 0) << "\n";
+        f << "anti_afk_interval=" << g_cfg.anti_afk_interval << "\n";
+        f << "anti_afk_mode=" << g_cfg.anti_afk_mode << "\n";
+        wkey("anti_afk_key", g_cfg.anti_afk_key);
+
         // Customização do Hub
         f << "cust_enabled=" << (g_cfg.cust_enabled ? 1 : 0) << "\n";
         wvec4("cust_accent", g_cfg.cust_accent);
@@ -1878,6 +2157,23 @@ namespace rbx
             if (k == "aim_draw_fov") g_cfg.aim_draw_fov = as_bool();
             if (k == "aim_draw_target_line") g_cfg.aim_draw_target_line = as_bool();
             read_vec4_key("aim_fov_color", g_cfg.aim_fov_color);
+
+            // Aim Assist
+            if (k == "aim_assist_enabled") g_cfg.aim_assist_enabled = as_bool();
+            if (k == "aim_assist_key_key") g_cfg.aim_assist_key.key = as_int(g_cfg.aim_assist_key.key);
+            if (k == "aim_assist_key_ctrl") g_cfg.aim_assist_key.ctrl = as_bool();
+            if (k == "aim_assist_key_shift") g_cfg.aim_assist_key.shift = as_bool();
+            if (k == "aim_assist_key_alt") g_cfg.aim_assist_key.alt = as_bool();
+            if (k == "aim_assist_key_super") g_cfg.aim_assist_key.super = as_bool();
+            if (k == "aim_assist_key_mode") g_cfg.aim_assist_key.mode = as_int(g_cfg.aim_assist_key.mode);
+            if (k == "aim_assist_bone") g_cfg.aim_assist_bone = as_int(g_cfg.aim_assist_bone);
+            if (k == "aim_assist_fov") g_cfg.aim_assist_fov = as_float(g_cfg.aim_assist_fov);
+            if (k == "aim_assist_strength") g_cfg.aim_assist_strength = as_float(g_cfg.aim_assist_strength);
+            if (k == "aim_assist_deadzone") g_cfg.aim_assist_deadzone = as_float(g_cfg.aim_assist_deadzone);
+            if (k == "aim_assist_max_distance") g_cfg.aim_assist_max_distance = as_float(g_cfg.aim_assist_max_distance);
+            if (k == "aim_assist_team_check") g_cfg.aim_assist_team_check = as_bool();
+            if (k == "aim_assist_alive_check") g_cfg.aim_assist_alive_check = as_bool();
+            if (k == "aim_assist_draw_fov") g_cfg.aim_assist_draw_fov = as_bool();
 
             // Triggerbot & Crosshair
             if (k == "trigger_enabled") g_cfg.trigger_enabled = as_bool();
@@ -2044,6 +2340,17 @@ namespace rbx
             if (k == "env_water_transparency") g_cfg.env_water_transparency = as_float(g_cfg.env_water_transparency);
             if (k == "env_water_wave_size") g_cfg.env_water_wave_size = as_float(g_cfg.env_water_wave_size);
             if (k == "env_water_wave_speed") g_cfg.env_water_wave_speed = as_float(g_cfg.env_water_wave_speed);
+
+            // Anti-AFK
+            if (k == "anti_afk_enabled") g_cfg.anti_afk_enabled = as_bool();
+            if (k == "anti_afk_interval") g_cfg.anti_afk_interval = as_float(g_cfg.anti_afk_interval);
+            if (k == "anti_afk_mode") g_cfg.anti_afk_mode = as_int(g_cfg.anti_afk_mode);
+            if (k == "anti_afk_key_key") g_cfg.anti_afk_key.key = as_int(g_cfg.anti_afk_key.key);
+            if (k == "anti_afk_key_ctrl") g_cfg.anti_afk_key.ctrl = as_bool();
+            if (k == "anti_afk_key_shift") g_cfg.anti_afk_key.shift = as_bool();
+            if (k == "anti_afk_key_alt") g_cfg.anti_afk_key.alt = as_bool();
+            if (k == "anti_afk_key_super") g_cfg.anti_afk_key.super = as_bool();
+            if (k == "anti_afk_key_mode") g_cfg.anti_afk_key.mode = as_int(g_cfg.anti_afk_key.mode);
 
             // Customização do Hub
             if (k == "cust_enabled") g_cfg.cust_enabled = as_bool();

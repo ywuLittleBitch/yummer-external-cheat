@@ -73,6 +73,18 @@ namespace rbx
         bool aim_draw_target_line = false;
         ImVec4 aim_fov_color{ 0.69f, 0.71f, 1.0f, 0.85f };
 
+        // Aim Assist (mouse-magnet helper, independent of the Aimbot engine)
+        bool aim_assist_enabled = false;
+        keybind_t aim_assist_key{ ImGuiKey_None, false, false, false, false, keybind_mode_toggle }; // unbound = always on; once bound, toggles
+        int aim_assist_bone = 1; // 0 = Head, 1 = UpperTorso, 2 = RootPart, 3 = Closest Bone
+        float aim_assist_fov = 90.f;
+        float aim_assist_strength = 4.f; // percent of the remaining error corrected per 60 Hz frame
+        float aim_assist_deadzone = 3.f;
+        float aim_assist_max_distance = 250.f;
+        bool aim_assist_team_check = false;
+        bool aim_assist_alive_check = false;
+        bool aim_assist_draw_fov = false;
+
         // Triggerbot & Crosshair
         bool trigger_enabled = false;
         keybind_t trigger_key{ ImGuiKey_MouseX1, false, false, false, false, keybind_mode_hold };
@@ -186,6 +198,12 @@ namespace rbx
         float move_spin_speed = 12.f;
         bool move_click_tp = false;
         keybind_t move_click_tp_key{ ImGuiKey_T, false, false, false, false, keybind_mode_hold };
+
+        // Anti-AFK (idle input pulse; Roblox must be foreground and the system idle timer drives it)
+        bool anti_afk_enabled = false;
+        float anti_afk_interval = 60.f; // seconds of system-wide idle before each pulse
+        int anti_afk_mode = 0; // 0 = Mouse Jiggle, 1 = Key Tap, 2 = Both
+        keybind_t anti_afk_key{ ImGuiKey_RightShift, false, false, false, false, keybind_mode_hold };
 
         // Camera
         bool cam_fov_enabled = false;
@@ -302,9 +320,13 @@ namespace rbx
         std::string current_aim_target;
         int visible_esp_count = 0;
         bool panic_triggered = false;
+        float anti_afk_idle = 0.f;
+        int anti_afk_pulses = 0;
 
     private:
         void tick_aimbot(const WorldSnapshot& snap, float dt);
+        void tick_aim_assist(const WorldSnapshot& snap, float dt);
+        void tick_anti_afk(const WorldSnapshot& snap, float total_time);
         void tick_triggerbot(const WorldSnapshot& snap, float dt);
         void tick_movement(const WorldSnapshot& snap, float dt, float total_time);
         void tick_world(const WorldSnapshot& snap, float dt);
@@ -321,6 +343,13 @@ namespace rbx
         std::string sticky_target_name_;
         Vec2 current_target_screen_{};
         bool has_aim_target_ = false;
+        Vec2 aim_assist_accum_{};
+        Vec2 current_assist_screen_{};
+        std::string assist_sticky_name_;
+        bool aim_assist_has_target_ = false;
+        int anti_afk_pending_ = 0; // 0 = none, 1 = mouse return pending, 2 = key up pending
+        float anti_afk_return_at_ = 0.f;
+        int anti_afk_key_vk_ = 0;
         float trigger_timer_ = 0.f;
         bool inf_jump_prev_space_ = false;
         float bunny_hop_next_time_ = 0.f;

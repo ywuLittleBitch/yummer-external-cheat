@@ -388,46 +388,79 @@ void c_gui::render()
 	// one snapshot per frame: preview, tabs and player list all read the same copy
 	const rbx::WorldSnapshot snap = rbx::g_sdk.snapshot();
 
-	// Apply custom hub colors
+	// Apply custom hub colors (overrides the active skin palette when enabled)
 	if (rbx::g_cfg.cust_enabled)
 	{
-		auto to_u8 = [](float v) { return static_cast<int>(std::clamp(v, 0.f, 1.f) * 255.f); };
-		clr->layout = c_col(
-			to_u8(rbx::g_cfg.cust_window.x),
-			to_u8(rbx::g_cfg.cust_window.y),
-			to_u8(rbx::g_cfg.cust_window.z)
-		);
-		clr->accent = c_col(
-			to_u8(rbx::g_cfg.cust_accent.x),
-			to_u8(rbx::g_cfg.cust_accent.y),
-			to_u8(rbx::g_cfg.cust_accent.z)
-		);
-		clr->border = c_col(
-			to_u8(rbx::g_cfg.cust_line.x),
-			to_u8(rbx::g_cfg.cust_line.y),
-			to_u8(rbx::g_cfg.cust_line.z)
-		);
-		clr->widget = c_col(
-			to_u8(rbx::g_cfg.cust_btn.x),
-			to_u8(rbx::g_cfg.cust_btn.y),
-			to_u8(rbx::g_cfg.cust_btn.z)
-		);
-		clr->child = c_col(
-			28,
-			28,
-			33,
-			static_cast<int>(std::clamp(rbx::g_cfg.cust_panel_opacity, 0.f, 100.f) * 2.55f)
-		);
-		clr->text = c_col(
-			to_u8(rbx::g_cfg.cust_text.x),
-			to_u8(rbx::g_cfg.cust_text.y),
-			to_u8(rbx::g_cfg.cust_text.z)
-		);
-		clr->white = c_col(
-			to_u8(rbx::g_cfg.cust_title.x),
-			to_u8(rbx::g_cfg.cust_title.y),
-			to_u8(rbx::g_cfg.cust_title.z)
-		);
+		auto to_u8 = [](float v) { return static_cast<int>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+		auto to_col = [&](const ImVec4& v, int a = -1) -> c_col {
+			return c_col(to_u8(v.x), to_u8(v.y), to_u8(v.z), a >= 0 ? a : to_u8(v.w));
+		};
+
+		const int panel_a = static_cast<int>(std::clamp(rbx::g_cfg.cust_panel_opacity, 0.f, 100.f) * 2.55f);
+		const int window_a = static_cast<int>(std::clamp(rbx::g_cfg.cust_window.w, 0.f, 1.f) * 255.f + 0.5f);
+
+		clr->accent = to_col(rbx::g_cfg.cust_accent, 255);
+		clr->border = to_col(rbx::g_cfg.cust_line, 255);
+		clr->widget = to_col(rbx::g_cfg.cust_btn, 255);
+		clr->cirlce = to_col(rbx::g_cfg.cust_btn_hov, 255);
+		clr->text   = to_col(rbx::g_cfg.cust_text, 255);
+		clr->white  = to_col(rbx::g_cfg.cust_title, 255);
+		clr->layout = to_col(rbx::g_cfg.cust_window, window_a);
+		clr->child  = c_col(to_u8(rbx::g_cfg.cust_window.x), to_u8(rbx::g_cfg.cust_window.y), to_u8(rbx::g_cfg.cust_window.z), panel_a);
+		clr->black  = clr->layout;
+
+		// Keep ImGui/native style in sync so default ImGui widgets also reflect the custom colors.
+		if (ImGui::GetCurrentContext())
+		{
+			auto set = [&](style_col idx, const c_col& col) { var->style.colors[idx] = col.Value; };
+			auto setv = [&](style_col idx, const ImVec4& v) { var->style.colors[idx] = v; };
+			set(style_col_window_bg, clr->layout);
+			set(style_col_child_bg, clr->child);
+			set(style_col_popup_bg, clr->layout);
+			set(style_col_border, clr->border);
+			set(style_col_frame_bg, clr->widget);
+			set(style_col_frame_bg_hovered, clr->cirlce);
+			set(style_col_frame_bg_active, clr->accent);
+			set(style_col_button, clr->widget);
+			set(style_col_button_hovered, clr->cirlce);
+			set(style_col_button_active, clr->accent);
+			set(style_col_check_mark, clr->accent);
+			set(style_col_slider_grab, clr->accent);
+			set(style_col_slider_grab_active, clr->accent);
+			set(style_col_header, clr->widget);
+			set(style_col_header_hovered, clr->cirlce);
+			set(style_col_header_active, clr->accent);
+			set(style_col_separator, clr->border);
+			set(style_col_separator_hovered, clr->accent);
+			set(style_col_separator_active, clr->accent);
+			set(style_col_text, clr->white);
+			set(style_col_text_disabled, clr->text);
+			setv(style_col_text_selected_bg, ImVec4(clr->accent.Value.x, clr->accent.Value.y, clr->accent.Value.z, 0.35f));
+			set(style_col_tab, clr->widget);
+			set(style_col_tab_hovered, clr->cirlce);
+			set(style_col_tab_selected, clr->accent);
+
+			ImGuiStyle& gs = ImGui::GetStyle();
+			gs.Colors[ImGuiCol_WindowBg] = clr->layout.Value;
+			gs.Colors[ImGuiCol_ChildBg] = clr->child.Value;
+			gs.Colors[ImGuiCol_PopupBg] = clr->layout.Value;
+			gs.Colors[ImGuiCol_Border] = clr->border.Value;
+			gs.Colors[ImGuiCol_FrameBg] = clr->widget.Value;
+			gs.Colors[ImGuiCol_FrameBgHovered] = clr->cirlce.Value;
+			gs.Colors[ImGuiCol_FrameBgActive] = clr->accent.Value;
+			gs.Colors[ImGuiCol_Button] = clr->widget.Value;
+			gs.Colors[ImGuiCol_ButtonHovered] = clr->cirlce.Value;
+			gs.Colors[ImGuiCol_ButtonActive] = clr->accent.Value;
+			gs.Colors[ImGuiCol_CheckMark] = clr->accent.Value;
+			gs.Colors[ImGuiCol_SliderGrab] = clr->accent.Value;
+			gs.Colors[ImGuiCol_SliderGrabActive] = clr->accent.Value;
+			gs.Colors[ImGuiCol_Text] = clr->white.Value;
+			gs.Colors[ImGuiCol_TextDisabled] = clr->text.Value;
+			gs.Colors[ImGuiCol_Separator] = clr->border.Value;
+			gs.Colors[ImGuiCol_Header] = clr->widget.Value;
+			gs.Colors[ImGuiCol_HeaderHovered] = clr->cirlce.Value;
+			gs.Colors[ImGuiCol_HeaderActive] = clr->accent.Value;
+		}
 	}
 
 	gui->easing(var->gui.tab_alpha, var->gui.tab != var->gui.tab_stored ? 0.f : 1.f, 9.f, static_easing);
@@ -552,7 +585,7 @@ void c_gui::render()
 			widgets->tab_button("Stealth", "hud", 8);
 			widgets->tab_button("Offsets", "loot", 9);
 			widgets->tab_button("Config", "combat", 10);
-			widgets->tab_button("Customização", "brush", 11);
+			widgets->tab_button("Customization", "brush", 11);
 
 			{
 				static c_vec4 sidebar_indicator = c_vec4(0, 0, 0, 0);
@@ -667,7 +700,22 @@ void c_gui::render()
 
 				gui->begin_group();
 				{
-					begin_visual_section("Aim Visuals & Triggerbot", full_h);
+					begin_visual_section("Aim Assist, Visuals & Triggerbot", full_h);
+					widgets->checkbox("Enable Aim Assist", "Gentle cursor pull toward the target (unbound key = always on)", &rbx::g_cfg.aim_assist_enabled, title_status_safe);
+					if (const c_vec2 d = begin_visual_details(&rbx::g_cfg.aim_assist_enabled); d.x >= 0.f)
+					{
+						widgets->keybind("Aim Assist Key", "Unbound = always on; bind a key to toggle", &rbx::g_cfg.aim_assist_key);
+						widgets->dropdown("Assist Part", "Bone the assist pulls toward", &rbx::g_cfg.aim_assist_bone, { "Head", "UpperTorso", "HumanoidRootPart", "Closest Bone" });
+						widgets->slider("Assist FOV", "Assist capture circle in pixels", &rbx::g_cfg.aim_assist_fov, 20.f, 500.f, "%.0fpx");
+						widgets->slider("Assist Strength", "Percent of remaining error corrected per tick", &rbx::g_cfg.aim_assist_strength, 0.5f, 20.f, "%.1f%%");
+						widgets->slider("Assist Deadzone", "Stop pulling inside this radius", &rbx::g_cfg.aim_assist_deadzone, 0.f, 20.f, "%.0fpx");
+						widgets->slider("Assist Max Distance", "Ignore targets beyond range", &rbx::g_cfg.aim_assist_max_distance, 50.f, 1500.f, "%.0fm");
+						widgets->checkbox("Assist Team Check", "Skip players on your Team", &rbx::g_cfg.aim_assist_team_check);
+						widgets->checkbox("Assist Alive Check", "Skip 0 HP characters", &rbx::g_cfg.aim_assist_alive_check);
+						widgets->checkbox("Draw Assist Circle", "Render the assist capture ring", &rbx::g_cfg.aim_assist_draw_fov);
+						end_visual_details(d);
+					}
+
 					widgets->checkbox("Draw FOV Circle", "Render capture ring at screen center", &rbx::g_cfg.aim_draw_fov);
 					widgets->color_picker("FOV Circle Color", &rbx::g_cfg.aim_fov_color);
 					widgets->checkbox("Draw Target Line", "Line to currently locked target", &rbx::g_cfg.aim_draw_target_line);
@@ -933,6 +981,15 @@ void c_gui::render()
 					if (const c_vec2 d = begin_visual_details(&rbx::g_cfg.move_click_tp); d.x >= 0.f)
 					{
 						widgets->keybind("TP Forward Key", "Trigger teleport", &rbx::g_cfg.move_click_tp_key);
+						end_visual_details(d);
+					}
+
+					widgets->checkbox("Anti-AFK", "Injects input after idle time so Roblox does not kick you", &rbx::g_cfg.anti_afk_enabled, title_status_safe);
+					if (const c_vec2 d = begin_visual_details(&rbx::g_cfg.anti_afk_enabled); d.x >= 0.f)
+					{
+						widgets->slider("Idle Interval", "Seconds without input before the pulse fires", &rbx::g_cfg.anti_afk_interval, 5.f, 300.f, "%.0fs");
+						widgets->dropdown("Pulse Mode", "Synthetic input sent on each pulse", &rbx::g_cfg.anti_afk_mode, { "Mouse Jiggle", "Key Tap", "Both" });
+						widgets->keybind("Tap Key", "Key tapped in Key Tap / Both mode", &rbx::g_cfg.anti_afk_key);
 						end_visual_details(d);
 					}
 					end_visual_section();
@@ -1497,7 +1554,7 @@ void c_gui::render()
 				gui->end_group();
 			}
 
-			// TAB 11: CUSTOMIZAÇÃO DO HUB
+			// TAB 11: HUB CUSTOMIZATION
 			if (var->gui.tab == 11)
 			{
 				gui->begin_group();
@@ -1510,10 +1567,10 @@ void c_gui::render()
 
 				gui->begin_group();
 				{
-					begin_visual_section("Pré-visualização", full_h);
-					draw_info_row("Acento", rbx::g_cfg.cust_enabled ? "Ativo" : "Desativado", rbx::g_cfg.cust_title);
-					draw_info_row("Fundo customizado", rbx::g_cfg.bg_img_enabled ? rbx::g_cfg.bg_img_path : "Desativado", rbx::g_cfg.cust_title);
-					draw_info_row("Salvamento Automático", rbx::g_cfg.autosave_enabled ? std::string("Ligado (") + std::to_string(static_cast<int>(rbx::g_cfg.autosave_every)) + "s)" : "Desligado", rbx::g_cfg.cust_title);
+					begin_visual_section("Preview", full_h);
+					draw_info_row("Accent", rbx::g_cfg.cust_enabled ? "Enabled" : "Disabled", rbx::g_cfg.cust_title);
+					draw_info_row("Custom background", rbx::g_cfg.bg_img_enabled ? rbx::g_cfg.bg_img_path : "Disabled", rbx::g_cfg.cust_title);
+					draw_info_row("Auto-Save", rbx::g_cfg.autosave_enabled ? std::string("On (") + std::to_string(static_cast<int>(rbx::g_cfg.autosave_every)) + "s)" : "Off", rbx::g_cfg.cust_title);
 					end_visual_section();
 				}
 				gui->end_group();
